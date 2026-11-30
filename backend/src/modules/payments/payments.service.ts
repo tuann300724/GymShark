@@ -572,10 +572,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       actor?.id,
     );
 
-    // Hóa đơn qua email — theo dõi kết quả trả về cho admin (invoiceEmailSent):
-    // - Đổi gói (packageChange): gửi đồng bộ như trước.
-    // - Đăng ký / gia hạn thường: chạy nền qua event nhưng await tối đa 10 giây
-    //   để lấy kết quả; quá hạn → null (email vẫn tiếp tục gửi nền, fail chỉ ghi log).
+    // Hóa đơn qua email — chạy nền qua event (không chặn API, tránh timeout HTTP phía client):
     let invoiceEmailSent: boolean | null = null;
     if (!payerEmail) {
       this.logger.warn(
@@ -594,6 +591,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         this.logger.error(
           `Không gửi được hóa đơn ${payment.code}: thiếu dữ liệu hóa đơn hoặc gói tập`,
         );
+        invoiceEmailSent = false;
       } else {
         const creditText = payment.notes?.match(
           /giá trị còn lại ([\d.]+) VND/i,
@@ -607,8 +605,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           MOMO: "MoMo",
           VNPAY: "VNPay",
         };
-        try {
-          await this.mailService.sendPackageChangeInvoiceEmail({
+        void this.mailService
+          .sendPackageChangeInvoiceEmail({
             email: payerEmail,
             memberName: payment.member.fullName,
             invoiceNumber: invoice.invoiceNumber,
@@ -619,49 +617,33 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
             paidAt: result.payment.paidAt ?? now,
             transactionRef: result.payment.transactionRef,
             upgradeDescription: `Nâng cấp từ gói ${previousMembership.package.name} sang gói ${payment.membership.package.name}`,
+          })
+          .catch((error) => {
+            this.logger.error(
+              `Đã xác nhận thanh toán ${payment.code} nhưng không gửi được hóa đơn email`,
+              error instanceof Error ? error.stack : String(error),
+            );
           });
-          invoiceEmailSent = true;
-        } catch (error) {
-          this.logger.error(
-            `Đã xác nhận thanh toán ${payment.code} nhưng không gửi được hóa đơn email`,
-            error instanceof Error ? error.stack : String(error),
-          );
-        }
+        invoiceEmailSent = true;
       }
     } else {
-      // Nhóm B (đăng ký/gia hạn): MailListener sinh PDF + gửi hóa đơn.
-      // emitAsync để biết email đã thật sự đi hay không; quá 10s coi như null.
-      invoiceEmailSent = await Promise.race([
-        this.eventEmitter
-          .emitAsync(MAIL_EVENTS.PAYMENT_CONFIRMED, {
-            userId: payment.member.id,
-            email: payerEmail,
-            fullName: payment.member.fullName,
-            memberCode: payment.member.code,
-            // Ưu tiên số hóa đơn chính thức (INV-...); fallback mã giao dịch
-            invoiceNumber: payment.invoice?.invoiceNumber ?? payment.code,
-            packageName:
-              payment.membership?.package?.name ??
-              (payment.notes?.startsWith("[PT_SESSION:") ? "Buổi tập PT 1:1" : "Gói hội viên"),
-            membershipEndDate: payment.membership?.endDate ?? null,
-            amount: Number(payment.amount),
-            paidAt: now,
-            method: payment.method,
-          })
-          .then((results) =>
-            typeof results[0] === "boolean" ? results[0] : null,
-          )
-          .catch(() => false),
-        new Promise<null>((resolve) => {
-          const timer = setTimeout(() => resolve(null), 10000);
-          timer.unref();
-        }),
-      ]);
-      if (invoiceEmailSent === false) {
-        this.logger.error(
-          `Đã xác nhận thanh toán ${payment.code} nhưng không gửi được hóa đơn email`,
-        );
-      }
+      // Nhóm B (đăng ký/gia hạn): MailListener sinh PDF + gửi hóa đơn chạy nền (non-blocking).
+      this.eventEmitter.emit(MAIL_EVENTS.PAYMENT_CONFIRMED, {
+        userId: payment.member.id,
+        email: payerEmail,
+        fullName: payment.member.fullName,
+        memberCode: payment.member.code,
+        // Ưu tiên số hóa đơn chính thức (INV-...); fallback mã giao dịch
+        invoiceNumber: payment.invoice?.invoiceNumber ?? payment.code,
+        packageName:
+          payment.membership?.package?.name ??
+          (payment.notes?.startsWith("[PT_SESSION:") ? "Buổi tập PT 1:1" : "Gói hội viên"),
+        membershipEndDate: payment.membership?.endDate ?? null,
+        amount: Number(payment.amount),
+        paidAt: now,
+        method: payment.method,
+      });
+      invoiceEmailSent = true;
     }
 
     return {

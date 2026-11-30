@@ -243,6 +243,14 @@ export function ChatSocketProvider({ children }: { children: React.ReactNode }) 
       queryClient.invalidateQueries({ queryKey: ['pt-sessions'] });
     };
     socket.on('pt-session:updated', onPtSessionUpdated);
+    // Kênh chăm sóc khách hàng (hội viên ↔ đội ngũ quản trị)
+    const onSupportChange = () => {
+      queryClient.invalidateQueries({ queryKey: ['support-thread'] });
+      queryClient.invalidateQueries({ queryKey: ['support-conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['support-unread'] });
+    };
+    socket.on('support:message', onSupportChange);
+    socket.on('support:read', onSupportChange);
 
     return () => {
       window.removeEventListener('gym:mutation-complete', scheduleRealtimeRefresh);
@@ -257,6 +265,8 @@ export function ChatSocketProvider({ children }: { children: React.ReactNode }) 
       socket.off('realtime:event', onRealtimeNotification);
       socket.off('data:changed', scheduleRealtimeRefresh);
       socket.off('pt-session:updated', onPtSessionUpdated);
+      socket.off('support:message', onSupportChange);
+      socket.off('support:read', onSupportChange);
     };
   }, [queryClient, toast, pathname]);
 

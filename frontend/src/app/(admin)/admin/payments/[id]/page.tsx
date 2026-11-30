@@ -117,7 +117,11 @@ export default function PaymentDetailPage() {
       invalidate();
     },
     onError: (err: any) => {
-      const msg = err.response?.data?.message || 'Thao tác thất bại';
+      const msg =
+        err.response?.data?.message ||
+        (err.code === 'ECONNABORTED'
+          ? 'Yêu cầu quá thời gian phản hồi (timeout). Vui lòng tải lại trang để kiểm tra kết quả.'
+          : 'Thao tác thất bại');
       toast.error('Thất bại', Array.isArray(msg) ? msg.join(', ') : msg);
     },
   });

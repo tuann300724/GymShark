@@ -4,9 +4,12 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { useQuery } from '@tanstack/react-query';
 import { canAccessAdminPath, getStoredUser } from '@/lib/auth';
+import { supportApi } from '@/services/support.service';
 import {
   LayoutDashboard,
+  Newspaper,
   Users,
   UserCog,
   CreditCard,
@@ -33,6 +36,7 @@ import {
   ScanFace,
   BadgeCheck,
   HandCoins,
+  Headset,
 } from 'lucide-react';
 
 type NavItem = {
@@ -63,6 +67,10 @@ const adminNavigationSections: NavSection[] = [
   {
     title: 'Tổng quan',
     items: [{ name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard }],
+  },
+  {
+    title: 'Chăm sóc khách hàng',
+    items: [{ name: 'Trò chuyện CSKH', href: '/admin/support-chat', icon: Headset }],
   },
   {
     title: 'Hội viên & Vận hành',
@@ -98,6 +106,7 @@ const adminNavigationSections: NavSection[] = [
     items: [
       { name: 'Báo cáo thống kê', href: '/admin/reports', icon: BarChart3 },
       { name: 'Thông báo', href: '/admin/notifications', icon: Bell },
+      { name: 'Bảng tin & kiểm duyệt', href: '/admin/feed', icon: Newspaper },
       { name: 'Nhật ký hệ thống', href: '/admin/audit-logs', icon: ScrollText },
       { name: 'Thư viện thực phẩm', href: '/admin/foods', icon: UtensilsCrossed },
       { name: 'Cài đặt', href: '/admin/settings', icon: Settings },
@@ -170,6 +179,8 @@ export function getVisibleAdminItems(
   });
 }
 
+const SUPPORT_HREF = '/admin/support-chat';
+
 export function AdminSidebar({ area = 'admin' }: { area?: NavArea }) {
   const navigationSections = getNavSections(area);
   const pathname = usePathname();
@@ -179,6 +190,16 @@ export function AdminSidebar({ area = 'admin' }: { area?: NavArea }) {
   useEffect(() => {
     setRole(getStoredUser()?.role || '');
   }, []);
+
+  // Số hội thoại CSKH có tin chưa đọc (socket 'support:message' làm mới ngay)
+  const { data: supportUnreadData } = useQuery({
+    queryKey: ['support-unread', 'staff'],
+    queryFn: supportApi.staffUnread,
+    enabled: area === 'admin' && Boolean(role),
+    refetchInterval: 60_000,
+    retry: 0,
+  });
+  const supportUnread = supportUnreadData?.count ?? 0;
 
   useEffect(() => {
     const activeSection = navigationSections.find(
@@ -287,6 +308,11 @@ export function AdminSidebar({ area = 'admin' }: { area?: NavArea }) {
                           />
                           <span>{item.name}</span>
                         </div>
+                        {item.href === SUPPORT_HREF && supportUnread > 0 ? (
+                          <span className="flex min-w-5 items-center justify-center rounded-full bg-neon px-1.5 py-0.5 text-[10px] font-extrabold text-ink">
+                            {supportUnread > 99 ? '99+' : supportUnread}
+                          </span>
+                        ) : null}
                         {item.badge && (
                           <span className="rounded-full bg-neon/15 px-1.5 py-0.5 text-[10px] font-extrabold text-neon">
                             {item.badge}

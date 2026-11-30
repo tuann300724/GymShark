@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { memberApi } from '@/services/member.service';
 import { notificationApi } from '@/services/notification.service';
 import { chatApi } from '@/services/chat.service';
+import { supportApi } from '@/services/support.service';
 import { authApi } from '@/services/auth.service';
 import NotificationBell from '@/components/notifications/notification-bell';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
@@ -25,11 +26,13 @@ import {
   ChevronDown,
   MessageSquare,
   CupSoda,
+  Newspaper,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
   { name: 'Dashboard', href: '/member', icon: LayoutDashboard },
+  { name: 'Bảng tin', href: '/member/feed', icon: Newspaper },
   { name: 'Lịch tập', href: '/member/schedule', icon: CalendarDays },
   { name: 'Tin nhắn', href: '/member/messages', icon: MessageSquare },
   { name: 'Gói tập của tôi', href: '/member/membership', icon: CreditCard },
@@ -78,7 +81,12 @@ export function MemberHeader() {
     queryFn: chatApi.unreadCount,
     retry: 0,
   });
-  const chatUnread = chatUnreadData?.count ?? 0;
+  const { data: supportUnreadData } = useQuery({
+    queryKey: ['support-unread', 'me'],
+    queryFn: supportApi.myUnread,
+    retry: 0,
+  });
+  const chatUnread = (chatUnreadData?.count ?? 0) + (supportUnreadData?.count ?? 0);
 
   useEffect(() => {
     setMenuOpen(false);

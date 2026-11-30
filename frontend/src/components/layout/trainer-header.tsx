@@ -24,11 +24,13 @@ import {
   MessageSquare,
   ClipboardList,
   Wallet,
+  Newspaper,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
   { name: 'Dashboard', href: '/trainer', icon: LayoutDashboard },
+  { name: 'Bảng tin', href: '/trainer/feed', icon: Newspaper },
   { name: 'Lịch dạy', href: '/trainer/schedule', icon: CalendarDays },
   { name: 'Hội viên', href: '/trainer/members', icon: Users },
   { name: 'Tin nhắn', href: '/trainer/messages', icon: MessageSquare },
@@ -37,7 +39,7 @@ const NAV_ITEMS = [
 ];
 
 const NAV_LINK_CLASSES =
-  'relative flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium transition-colors after:absolute after:inset-x-3 after:-bottom-0.5 after:h-[2px] after:origin-center after:rounded-full after:bg-neon after:transition-transform after:duration-300';
+  'relative flex items-center gap-1.5 whitespace-nowrap px-2.5 py-2 text-[13px] font-medium transition-colors after:absolute after:inset-x-2.5 after:-bottom-0.5 after:h-[2px] after:origin-center after:rounded-full after:bg-neon after:transition-transform after:duration-300';
 
 function navLinkClass(active: boolean) {
   return cn(
@@ -111,14 +113,13 @@ export function TrainerHeader() {
           </Link>
 
           {/* Desktop nav */}
-          <nav className="hidden items-center gap-0.5 xl:flex">
+          <nav className="hidden min-w-0 items-center xl:flex">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 className={navLinkClass(pathname === item.href)}
               >
-                <item.icon className="size-4" />
                 {item.name}
                 {item.href === '/trainer/messages' && chatUnread > 0 && (
                   <span className="absolute -right-1.5 -top-1 min-w-[16px] rounded-full bg-danger px-1 text-center text-[10px] font-bold leading-4 text-white">
@@ -128,7 +129,6 @@ export function TrainerHeader() {
               </Link>
             ))}
             <Link href="/trainer/profile" className={navLinkClass(pathname === '/trainer/profile')}>
-              <User className="size-4" />
               Hồ sơ
             </Link>
           </nav>
@@ -150,7 +150,7 @@ export function TrainerHeader() {
                   {fullName.charAt(0)}
                 </span>
                 <span className="hidden text-left md:block">
-                  <span className="block max-w-[140px] truncate text-xs font-semibold leading-tight text-chalk">
+                  <span className="block max-w-[110px] truncate text-xs font-semibold leading-tight text-chalk">
                     {fullName}
                   </span>
                   <span className="block text-[10px] font-bold text-neon">{roleLabel}</span>
