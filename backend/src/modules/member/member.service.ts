@@ -79,6 +79,35 @@ export class MemberService {
     });
   }
 
+  /**
+   * Phân loại hội viên để hiển thị nhãn:
+   * - COMMUNITY: hội viên hệ thống Gym Master (ownerPartnerId NULL) — tập ở mạng lưới Gym Cộng đồng.
+   * - GYM: hội viên do phòng gym đối tác tự quản lý — kèm tên phòng gym + cơ sở đăng ký.
+   */
+  private async getAffiliation(member: {
+    ownerPartnerId: string | null;
+    homeBranchId: string | null;
+  }) {
+    if (!member.ownerPartnerId) return { type: "COMMUNITY" as const };
+    const [partner, branch] = await Promise.all([
+      this.prisma.partner.findUnique({
+        where: { id: member.ownerPartnerId },
+        select: { businessName: true },
+      }),
+      member.homeBranchId
+        ? this.prisma.partnerBranch.findUnique({
+            where: { id: member.homeBranchId },
+            select: { name: true },
+          })
+        : null,
+    ]);
+    return {
+      type: "GYM" as const,
+      gymName: partner?.businessName ?? null,
+      branchName: branch?.name ?? null,
+    };
+  }
+
   private async resolveTrainer(userId: string) {
     return this.prisma.trainer.findUnique({
       where: { userId },
@@ -197,6 +226,7 @@ export class MemberService {
       fullName: user.fullName,
       phone: user.phone,
       avatarUrl: user.avatarUrl,
+      affiliation: await this.getAffiliation(member),
       member: {
         id: member.id,
         code: member.code,

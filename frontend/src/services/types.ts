@@ -248,8 +248,13 @@ export interface MemberMe {
   fullName: string;
   phone?: string | null;
   avatarUrl?: string | null;
+  /** Phân loại hội viên: cộng đồng Gym Master hay hội viên phòng gym đối tác */
+  affiliation?: MemberAffiliation;
   member: MemberProfile | null;
 }
+
+export type MemberAffiliation =
+  { type: 'COMMUNITY' } | { type: 'GYM'; gymName: string | null; branchName: string | null };
 
 export interface Membership {
   id: string;

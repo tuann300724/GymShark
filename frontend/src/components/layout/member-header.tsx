@@ -27,8 +27,12 @@ import {
   MessageSquare,
   CupSoda,
   Newspaper,
+  Users,
+  Building2,
+  ShieldCheck,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/brand-logo';
+import { getMemberAffiliation } from '@/lib/member-affiliation';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
@@ -100,7 +104,9 @@ export function MemberHeader() {
   };
 
   const fullName = me?.fullName || 'Hội viên';
-  const roleLabel = me?.isTrainer ? 'HUẤN LUYỆN VIÊN' : 'HỘI VIÊN';
+  const affiliation = getMemberAffiliation(me);
+  const AffiliationIcon =
+    affiliation.kind === 'COMMUNITY' ? Users : affiliation.kind === 'GYM' ? Building2 : ShieldCheck;
 
   return (
     <header className="sticky top-0 z-50 border-b border-line bg-ink/85 backdrop-blur-md">
@@ -164,7 +170,15 @@ export function MemberHeader() {
                   <span className="block max-w-[140px] truncate text-xs font-semibold leading-tight text-chalk">
                     {fullName}
                   </span>
-                  <span className="block text-[10px] font-bold text-neon">{roleLabel}</span>
+                  <span className="flex max-w-[260px] items-center gap-0.5 text-[10px] font-bold text-neon">
+                    <AffiliationIcon className="size-3 shrink-0" />
+                    <span className="shrink-0">{affiliation.label}</span>
+                    {affiliation.tag && (
+                      <span className="ml-1 truncate font-semibold text-muted">
+                        · {affiliation.tag}
+                      </span>
+                    )}
+                  </span>
                 </span>
                 <ChevronDown className="hidden size-3.5 text-muted md:block" />
               </button>

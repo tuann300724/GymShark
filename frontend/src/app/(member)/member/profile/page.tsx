@@ -24,8 +24,11 @@ import {
   Pencil,
   KeyRound,
   ShieldCheck,
+  Users,
+  Building2,
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
+import { getMemberAffiliation } from '@/lib/member-affiliation';
 
 const profileSchema = z.object({
   fullName: z.string().min(3, 'Họ và tên tối thiểu 3 ký tự'),
@@ -60,6 +63,10 @@ export default function MemberProfilePage() {
     queryFn: memberApi.getMe,
     retry: 0,
   });
+
+  const affiliation = getMemberAffiliation(me);
+  const AffiliationIcon =
+    affiliation.kind === 'COMMUNITY' ? Users : affiliation.kind === 'GYM' ? Building2 : ShieldCheck;
 
   const profileForm = useForm<z.infer<typeof profileSchema>>({
     resolver: zodResolver(profileSchema),
@@ -155,14 +162,20 @@ export default function MemberProfilePage() {
                       Mã hội viên: {member.code}
                     </p>
                   )}
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Badge variant="info">{me?.isTrainer ? 'HUẤN LUYỆN VIÊN' : 'HỘI VIÊN'}</Badge>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <Badge variant="info" className="gap-1">
+                      <AffiliationIcon className="size-3" />
+                      {affiliation.label}
+                    </Badge>
                     {member?.status && (
                       <Badge variant={member.status === 'ACTIVE' ? 'success' : 'outline'}>
                         {member.status}
                       </Badge>
                     )}
                   </div>
+                  {affiliation.tag && (
+                    <p className="mt-2 text-xs font-semibold text-muted">{affiliation.tag}</p>
+                  )}
                 </div>
                 <div className="flex flex-col gap-2 sm:items-end">
                   <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
