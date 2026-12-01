@@ -253,6 +253,9 @@ export default function MemberDetailPage() {
     );
   }
 
+  // Đối tác xem hội viên cộng đồng: chỉ đọc, không có giá tiền/hoá đơn/sinh trắc học
+  const readOnly = Boolean(member.communityView);
+
   const TABS = [
     {
       key: 'memberships' as const,
@@ -272,7 +275,7 @@ export default function MemberDetailPage() {
       count: member.payments?.length || 0,
       icon: Receipt,
     },
-  ];
+  ].filter((tab) => !readOnly || tab.key !== 'payments');
 
   return (
     <div className="space-y-6">
@@ -288,39 +291,52 @@ export default function MemberDetailPage() {
           <Badge variant={MEMBER_STATUS_META[member.status]?.variant || 'outline'}>
             {MEMBER_STATUS_META[member.status]?.label || member.status}
           </Badge>
-          <Button variant="outline" size="sm" className="text-xs" onClick={openEdit}>
-            <Pencil className="size-3.5 mr-1 text-muted" /> Sửa thông tin
-          </Button>
-          {member.status === 'SUSPENDED' ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-xs text-neon"
-              isLoading={statusMutation.isPending}
-              onClick={() => statusMutation.mutate('ACTIVE')}
-            >
-              <Unlock className="size-3.5 mr-1" /> Kích hoạt lại
-            </Button>
+          {readOnly ? (
+            <Badge variant="outline">Hội viên cộng đồng • Chỉ xem</Badge>
           ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-xs text-danger"
-              isLoading={statusMutation.isPending}
-              onClick={async () => {
-                const ok = await confirm({
-                  title: 'Xác nhận khóa',
-                  description: `Khóa tài khoản của ${member.fullName}?`,
-                  type: 'danger',
-                });
-                if (ok) statusMutation.mutate('SUSPENDED');
-              }}
-            >
-              <Lock className="size-3.5 mr-1" /> Khóa tài khoản
-            </Button>
+            <>
+              <Button variant="outline" size="sm" className="text-xs" onClick={openEdit}>
+                <Pencil className="size-3.5 mr-1 text-muted" /> Sửa thông tin
+              </Button>
+              {member.status === 'SUSPENDED' ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs text-neon"
+                  isLoading={statusMutation.isPending}
+                  onClick={() => statusMutation.mutate('ACTIVE')}
+                >
+                  <Unlock className="size-3.5 mr-1" /> Kích hoạt lại
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs text-danger"
+                  isLoading={statusMutation.isPending}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Xác nhận khóa',
+                      description: `Khóa tài khoản của ${member.fullName}?`,
+                      type: 'danger',
+                    });
+                    if (ok) statusMutation.mutate('SUSPENDED');
+                  }}
+                >
+                  <Lock className="size-3.5 mr-1" /> Khóa tài khoản
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>
+
+      {readOnly && (
+        <p className="rounded-xl border border-line bg-surface px-4 py-3 text-xs text-muted">
+          Đây là hội viên của mạng lưới Gym Master. Bạn chỉ xem được thẻ đang dùng và các lượt tập
+          tại phòng của mình — hoá đơn, thanh toán và lịch sử ở phòng khác được giữ riêng tư.
+        </p>
+      )}
 
       {/* Member Profile Overview Header */}
       <Card className="border-neon/30">
@@ -481,6 +497,7 @@ export default function MemberDetailPage() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h4 className="font-bold text-base text-chalk">{m.package?.name}</h4>
+                        <PackageKindBadge usage={m.usage} type={m.package?.type} />
                         <Badge variant={msMeta.variant as any}>{msMeta.label}</Badge>
                         {displayedPayment && (
                           <Badge
@@ -503,23 +520,17 @@ export default function MemberDetailPage() {
                             : 'Thanh toán tại quầy')}
                       </p>
                       {membershipStatus === 'ACTIVE' && (
-                        <div className="mt-3 w-full max-w-md space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-                            <span className="text-muted">
-                              Đã sử dụng{' '}
-                              <strong className="text-chalk">
-                                {Math.min(totalDays, usedDays ?? 0)} / {totalDays} ngày
-                              </strong>
-                            </span>
-                            <span className="font-semibold text-neon">
-                              Còn {remainingDays} ngày
-                            </span>
-                          </div>
-                          <Progress value={progress} />
-                        </div>
+                        <MembershipUsage
+                          usage={m.usage}
+                          usedDays={Math.min(totalDays, usedDays ?? 0)}
+                          totalDays={totalDays}
+                          remainingDays={remainingDays ?? 0}
+                          dayProgress={progress}
+                          endDate={m.endDate}
+                        />
                       )}
                     </div>
-                    <div className="text-right">
+                    <div className={readOnly ? 'hidden' : 'text-right'}>
                       <p className="text-xs text-muted">Giá trị hợp đồng</p>
                       <p className="text-base font-bold text-neon">
                         {formatCurrency(m.finalAmount ?? m.price)}
@@ -529,7 +540,7 @@ export default function MemberDetailPage() {
                           {formatCurrency(m.price)}
                         </p>
                       )}
-                      {membershipStatus === 'PENDING' && pendingPayment && (
+                      {!readOnly && membershipStatus === 'PENDING' && pendingPayment && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -540,7 +551,8 @@ export default function MemberDetailPage() {
                           <CheckCircle2 className="size-3.5 mr-1" /> Xác nhận thanh toán
                         </Button>
                       )}
-                      {membershipStatus === 'ACTIVE' &&
+                      {!readOnly &&
+                        membershipStatus === 'ACTIVE' &&
                         !member.memberships.some(
                           (membership: any) =>
                             membership.status === 'PENDING' ||
@@ -626,7 +638,7 @@ export default function MemberDetailPage() {
           </div>
 
           {/* Sinh trắc học — trạng thái đăng ký khuôn mặt (lễ tân đăng ký hộ tại quầy) */}
-          {
+          {!readOnly && (
             <Card className="border-line">
               <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
@@ -686,7 +698,7 @@ export default function MemberDetailPage() {
                 </div>
               </CardContent>
             </Card>
-          }
+          )}
 
           <Card>
             <CardContent className="p-0">
@@ -958,6 +970,111 @@ export default function MemberDetailPage() {
           </div>
         </div>
       </Dialog>
+    </div>
+  );
+}
+
+type MembershipUsageData =
+  | { mode: 'CREDIT' | 'MONTHLY_CAP'; total: number; used: number }
+  | { mode: 'UNLIMITED'; total: null; used: null };
+
+/** Nhãn loại gói: theo lượt / theo tháng (có hoặc không giới hạn lượt) */
+function PackageKindBadge({ usage, type }: { usage?: MembershipUsageData; type?: string }) {
+  const mode = usage?.mode ?? (type === 'CREDIT_BASED' ? 'CREDIT' : 'UNLIMITED');
+  const label =
+    mode === 'CREDIT'
+      ? `Gói lượt${usage?.total ? ` · ${usage.total} lượt` : ''}`
+      : mode === 'MONTHLY_CAP'
+        ? `Gói ngày · ${usage?.total} lượt/tháng`
+        : 'Gói ngày · không giới hạn lượt';
+  return (
+    <span className="rounded-full border border-line px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+      {label}
+    </span>
+  );
+}
+
+/**
+ * Tiến độ sử dụng thẻ theo đúng loại gói:
+ * - Gói lượt: thanh chính là số lượt đã dùng / tổng lượt, hạn dùng là thông tin phụ
+ * - Gói ngày: thanh chính là số ngày; nếu có giới hạn lượt/tháng thì thêm thanh lượt tháng này
+ */
+function MembershipUsage({
+  usage,
+  usedDays,
+  totalDays,
+  remainingDays,
+  dayProgress,
+  endDate,
+}: {
+  usage?: MembershipUsageData;
+  usedDays: number;
+  totalDays: number;
+  remainingDays: number;
+  dayProgress: number;
+  endDate: string;
+}) {
+  if (usage?.mode === 'CREDIT') {
+    const left = Math.max(0, usage.total - usage.used);
+    return (
+      <div className="mt-3 w-full max-w-md space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+          <span className="text-muted">
+            Đã dùng{' '}
+            <strong className="text-chalk">
+              {usage.used} / {usage.total} lượt
+            </strong>
+          </span>
+          <span className={left > 0 ? 'font-semibold text-neon' : 'font-semibold text-danger'}>
+            {left > 0 ? `Còn ${left} lượt` : 'Đã hết lượt'}
+          </span>
+        </div>
+        <Progress value={Math.round((usage.used / usage.total) * 100)} />
+        <p className="text-[11px] text-muted">
+          Hạn dùng lượt đến {formatDate(endDate)} · còn {remainingDays} ngày
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-3 w-full max-w-md space-y-3">
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+          <span className="text-muted">
+            Đã sử dụng{' '}
+            <strong className="text-chalk">
+              {usedDays} / {totalDays} ngày
+            </strong>
+          </span>
+          <span className="font-semibold text-neon">Còn {remainingDays} ngày</span>
+        </div>
+        <Progress value={dayProgress} />
+      </div>
+      {usage?.mode === 'MONTHLY_CAP' ? (
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+            <span className="text-muted">
+              Lượt tập tháng này{' '}
+              <strong className="text-chalk">
+                {usage.used} / {usage.total} lượt
+              </strong>
+            </span>
+            <span
+              className={
+                usage.used < usage.total ? 'font-semibold text-chalk' : 'font-semibold text-danger'
+              }
+            >
+              {usage.used < usage.total
+                ? `Còn ${usage.total - usage.used} lượt`
+                : 'Hết lượt tháng này'}
+            </span>
+          </div>
+          <Progress value={Math.round((usage.used / usage.total) * 100)} />
+        </div>
+      ) : (
+        <p className="text-[11px] text-muted">Không giới hạn số lượt tập trong thời hạn thẻ.</p>
+      )}
     </div>
   );
 }

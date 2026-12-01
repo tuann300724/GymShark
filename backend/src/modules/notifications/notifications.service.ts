@@ -213,10 +213,24 @@ export class NotificationsService {
    * Không bao giờ ném lỗi ra caller: thông báo phụ không được làm hỏng luồng chính.
    */
   async notifyAdmins(
-    input: Omit<CreateNotificationInput, 'userId' | 'memberId'>,
+    payload: Omit<CreateNotificationInput, 'userId' | 'memberId'> & {
+      /**
+       * Hội viên mà sự kiện nói tới. Hội viên riêng của phòng gym đối tác (ownerPartnerId)
+       * là việc kinh doanh riêng của đối tác → KHÔNG báo đội ngũ Gym Master.
+       */
+      aboutMemberId?: string | null;
+    },
     excludeUserId?: string,
   ): Promise<void> {
+    const { aboutMemberId, ...input } = payload;
     try {
+      if (aboutMemberId) {
+        const subject = await this.prisma.member.findUnique({
+          where: { id: aboutMemberId },
+          select: { ownerPartnerId: true },
+        });
+        if (subject?.ownerPartnerId) return;
+      }
       const admins = await this.prisma.user.findMany({
         where: {
           role: { in: [UserRole.ADMIN, UserRole.MANAGER, UserRole.STAFF] },

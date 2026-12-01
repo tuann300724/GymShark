@@ -82,7 +82,9 @@ const PARTNER_ALLOWED: PartnerRule[] = [
   // Nhân viên của phòng (chỉ chủ đối tác — kiểm tra thêm ở UsersController)
   { method: 'GET', pattern: /^\/users\/staff$/ },
   { method: 'POST', pattern: /^\/users\/staff$/ },
-  { method: 'PATCH', pattern: /^\/users\/staff\/[^/]+\/status$/ },
+  { method: 'PATCH', pattern: /^\/users\/staff\/[^/]+(\/(status|branch))?$/ },
+  // Chủ đối tác cấp lại mật khẩu nhân viên (UsersController kiểm tra là chủ)
+  { method: 'POST', pattern: /^\/users\/staff\/[^/]+\/reset-password$/ },
 ];
 
 function partnerCanAccess(method: string, path: string): boolean {

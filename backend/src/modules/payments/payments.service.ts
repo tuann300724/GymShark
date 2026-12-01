@@ -24,6 +24,8 @@ import {
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   assertInScope,
+  branchFilter,
+  defaultBranchId,
   memberOwnerWhere,
   resolveOwnerScope,
 } from "../../common/utils/partner-scope";
@@ -173,6 +175,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const limit = query.limit || 20;
     const skip = (page - 1) * limit;
     const where: Prisma.PaymentWhereInput = { ...own };
+    // Lọc theo cơ sở; giao dịch chưa gắn cơ sở (vd chờ xác nhận) vẫn hiện để quầy nào cũng xử lý được
+    const branchId = await branchFilter(this.prisma, scope);
+    if (branchId) where.AND = [{ OR: [{ branchId }, { branchId: null }] }];
 
     if (query.status) where.status = query.status;
     if (query.method) where.method = query.method;
@@ -401,6 +406,11 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const now = new Date();
+    // Đối tác xác nhận thu tiền → ghi nhận cơ sở đang làm việc (nếu giao dịch chưa gắn cơ sở)
+    const confirmBranchId =
+      !payment.branchId && payment.member?.ownerPartnerId
+        ? await defaultBranchId(this.prisma, payment.member.ownerPartnerId)
+        : null;
     const packageChange = payment.notes?.match(/^\[PACKAGE_CHANGE:([^\]]+)\]/);
     const result = await this.prisma.$transaction(async (tx) => {
       const updateCount = await tx.payment.updateMany({
@@ -410,6 +420,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           paidAt: now,
           confirmedById: actor?.id ?? null,
           confirmedAt: now,
+          ...(confirmBranchId ? { branchId: confirmBranchId } : {}),
           ...(transactionRef ? { transactionRef } : {}),
           ...(dto.note
             ? { notes: [payment.notes, dto.note].filter(Boolean).join(" | ") }
@@ -559,6 +570,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     await this.notificationsService.notifyAdmins(
       {
         type: "PAYMENT",
+        aboutMemberId: payment.memberId,
         title: "Đã xác nhận thanh toán ✅",
         content: `Hóa đơn ${payment.code} — ${payment.member.fullName} (${payment.member.code}) — ${Number(payment.amount).toLocaleString("vi-VN")}đ${
           actor
@@ -865,6 +877,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     await this.notificationsService.notifyAdmins(
       {
         type: "PAYMENT",
+        aboutMemberId: payment.memberId,
         title: "Hóa đơn đã bị từ chối/hủy ⚠️",
         content: `Hóa đơn ${payment.code} — ${payment.member.fullName} (${payment.member.code}) — ${Number(payment.amount).toLocaleString("vi-VN")}đ đã bị từ chối${reason ? ` (${reason})` : ""}.`,
         link: `/admin/payments/${id}`,
@@ -1048,6 +1061,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     await this.notificationsService.notifyAdmins(
       {
         type: "PAYMENT",
+        aboutMemberId: payment.memberId,
         title: "Đã hoàn tiền giao dịch 💸",
         content: `Hóa đơn ${payment.code} — ${payment.member.fullName} (${payment.member.code}) — hoàn ${refundAmount.toLocaleString("vi-VN")}/${paidAmount.toLocaleString("vi-VN")}đ qua ${refundMethodLabel}${dto.reason ? ` (${dto.reason})` : ""}.`,
         link: `/admin/payments/${id}`,

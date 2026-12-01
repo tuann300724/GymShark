@@ -4,14 +4,19 @@ import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Headset, RotateCcw, Search, UserRound } from 'lucide-react';
+import { Building2, CheckCircle2, Headset, RotateCcw, Search, UserRound } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useToast } from '@/components/ui/toast';
 import { SupportThread } from '@/components/support/support-thread';
 import { SocialAvatar, timeAgo } from '@/components/social/social-meta';
-import { supportApi, type SupportStatus } from '@/services/support.service';
+import {
+  supportApi,
+  supportCounterpart,
+  type SupportKind,
+  type SupportStatus,
+} from '@/services/support.service';
 import { cn, formatDate } from '@/lib/utils';
 
 const FILTERS = [
@@ -20,6 +25,17 @@ const FILTERS = [
   { value: 'OPEN', label: 'Đang xử lý' },
   { value: 'RESOLVED', label: 'Đã giải quyết' },
 ] as const;
+
+const KINDS: Array<{ value: SupportKind; label: string }> = [
+  { value: 'ALL', label: 'Tất cả' },
+  { value: 'MEMBER', label: 'Hội viên' },
+  { value: 'PARTNER', label: 'Đối tác' },
+];
+
+const PARTNERSHIP_LABEL: Record<string, string> = {
+  OWNER: 'Tự quản lý',
+  COMMUNITY: 'Gym Cộng đồng',
+};
 
 const QUICK_REPLIES = [
   'Chào bạn, Gym Master có thể hỗ trợ gì cho bạn ạ?',
@@ -37,6 +53,7 @@ function SupportChatContent() {
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['value']>('ALL');
+  const [kind, setKind] = useState<SupportKind>('ALL');
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(search.trim()), 300);
@@ -44,8 +61,8 @@ function SupportChatContent() {
   }, [search]);
 
   const list = useQuery({
-    queryKey: ['support-conversations', debounced, filter],
-    queryFn: () => supportApi.list({ search: debounced || undefined, status: filter }),
+    queryKey: ['support-conversations', debounced, filter, kind],
+    queryFn: () => supportApi.list({ search: debounced || undefined, status: filter, kind }),
     refetchInterval: 30_000,
   });
 
@@ -101,7 +118,7 @@ function SupportChatContent() {
             Trò chuyện CSKH
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Trả lời câu hỏi của hội viên Gym Master — tin mới hiện ngay và báo trên chuông.
+            Trả lời hội viên và đối tác phòng gym — tin mới hiện ngay và báo trên chuông.
           </p>
         </div>
         <div className="flex gap-3 text-sm">
@@ -125,11 +142,27 @@ function SupportChatContent() {
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Tìm tên, mã, SĐT hội viên…"
+                placeholder="Tìm hội viên, đối tác, SĐT…"
                 aria-label="Tìm hội thoại"
                 className="h-10 w-full bg-transparent text-sm text-chalk placeholder:text-muted focus:outline-none"
               />
             </label>
+            <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-ink p-1">
+              {KINDS.map((k) => (
+                <button
+                  key={k.value}
+                  type="button"
+                  aria-pressed={kind === k.value}
+                  onClick={() => setKind(k.value)}
+                  className={cn(
+                    'rounded-md py-1.5 text-xs font-semibold transition-colors',
+                    kind === k.value ? 'bg-neon text-ink' : 'text-muted hover:text-chalk',
+                  )}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {FILTERS.map((f) => (
                 <button
@@ -157,63 +190,71 @@ function SupportChatContent() {
               <p className="px-6 py-12 text-center text-sm text-muted">
                 {debounced || filter !== 'ALL'
                   ? 'Không có hội thoại phù hợp.'
-                  : 'Chưa có hội viên nào nhắn tin.'}
+                  : 'Chưa có ai nhắn tin.'}
               </p>
             ) : (
               <ul>
-                {rows.map((row) => (
-                  <li key={row.id}>
-                    <button
-                      type="button"
-                      onClick={() => open(row.id)}
-                      className={cn(
-                        'flex w-full gap-3 border-b border-l-2 border-b-line px-3 py-3 text-left transition-colors',
-                        activeId === row.id
-                          ? 'border-l-neon bg-neon/5'
-                          : 'border-l-transparent hover:bg-ink',
-                      )}
-                    >
-                      <SocialAvatar author={row.member} size={40} />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center justify-between gap-2">
-                          <span
-                            className={cn(
-                              'truncate text-sm',
-                              row.staffUnread > 0
-                                ? 'font-bold text-chalk'
-                                : 'font-semibold text-chalk',
-                            )}
-                          >
-                            {row.member.fullName}
-                          </span>
-                          {row.lastMessageAt && (
-                            <span className="shrink-0 text-[10px] text-muted">
-                              {timeAgo(row.lastMessageAt)}
+                {rows.map((row) => {
+                  const who = supportCounterpart(row);
+                  return (
+                    <li key={row.id}>
+                      <button
+                        type="button"
+                        onClick={() => open(row.id)}
+                        className={cn(
+                          'flex w-full gap-3 border-b border-l-2 border-b-line px-3 py-3 text-left transition-colors',
+                          activeId === row.id
+                            ? 'border-l-neon bg-neon/5'
+                            : 'border-l-transparent hover:bg-ink',
+                        )}
+                      >
+                        <SocialAvatar author={who} size={40} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center justify-between gap-2">
+                            <span
+                              className={cn(
+                                'truncate text-sm',
+                                row.staffUnread > 0
+                                  ? 'font-bold text-chalk'
+                                  : 'font-semibold text-chalk',
+                              )}
+                            >
+                              {who.fullName}
                             </span>
-                          )}
-                        </span>
-                        <span className="mt-0.5 flex items-center gap-2">
-                          <span
-                            className={cn(
-                              'truncate text-xs',
-                              row.staffUnread > 0 ? 'text-chalk' : 'text-muted',
+                            {who.isPartner && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-neon/40 px-1.5 text-[10px] font-semibold text-neon">
+                                <Building2 className="size-2.5" /> Đối tác
+                              </span>
                             )}
-                          >
-                            {row.lastSenderRole === 'STAFF' && 'Bạn: '}
-                            {row.lastMessagePreview}
+                            {row.lastMessageAt && (
+                              <span className="shrink-0 text-[10px] text-muted">
+                                {timeAgo(row.lastMessageAt)}
+                              </span>
+                            )}
                           </span>
-                          {row.staffUnread > 0 ? (
-                            <span className="ml-auto flex min-w-5 shrink-0 items-center justify-center rounded-full bg-neon px-1.5 text-[10px] font-bold text-ink">
-                              {row.staffUnread}
+                          <span className="mt-0.5 flex items-center gap-2">
+                            <span
+                              className={cn(
+                                'truncate text-xs',
+                                row.staffUnread > 0 ? 'text-chalk' : 'text-muted',
+                              )}
+                            >
+                              {row.lastSenderRole === 'STAFF' && 'Bạn: '}
+                              {row.lastMessagePreview}
                             </span>
-                          ) : row.status === 'RESOLVED' ? (
-                            <CheckCircle2 className="ml-auto size-3.5 shrink-0 text-muted" />
-                          ) : null}
+                            {row.staffUnread > 0 ? (
+                              <span className="ml-auto flex min-w-5 shrink-0 items-center justify-center rounded-full bg-neon px-1.5 text-[10px] font-bold text-ink">
+                                {row.staffUnread}
+                              </span>
+                            ) : row.status === 'RESOLVED' ? (
+                              <CheckCircle2 className="ml-auto size-3.5 shrink-0 text-muted" />
+                            ) : null}
+                          </span>
                         </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -236,7 +277,53 @@ function SupportChatContent() {
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-                {conv ? (
+                {conv?.partner ? (
+                  <>
+                    <SocialAvatar author={supportCounterpart(conv)} size={42} />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-2 truncate font-semibold text-chalk">
+                        {conv.partner.businessName}
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-neon/40 px-1.5 text-[10px] font-semibold text-neon">
+                          <Building2 className="size-2.5" /> Đối tác
+                        </span>
+                      </p>
+                      <p className="truncate text-xs text-muted">
+                        {[
+                          conv.partner.partnershipType
+                            ? PARTNERSHIP_LABEL[conv.partner.partnershipType]
+                            : null,
+                          conv.partner.phone,
+                          conv.partner.email,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Chưa có thông tin liên hệ'}
+                      </p>
+                    </div>
+                    <Link href={`/admin/partners/${conv.partner.id}`}>
+                      <Button variant="outline" size="sm">
+                        <Building2 className="size-3.5" /> Hồ sơ đối tác
+                      </Button>
+                    </Link>
+                    {conv.status === 'OPEN' ? (
+                      <Button
+                        size="sm"
+                        isLoading={setStatus.isPending}
+                        onClick={() => setStatus.mutate('RESOLVED')}
+                      >
+                        <CheckCircle2 className="size-3.5" /> Đã giải quyết
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        isLoading={setStatus.isPending}
+                        onClick={() => setStatus.mutate('OPEN')}
+                      >
+                        <RotateCcw className="size-3.5" /> Mở lại
+                      </Button>
+                    )}
+                  </>
+                ) : conv?.member ? (
                   <>
                     <SocialAvatar author={conv.member} size={42} />
                     <div className="min-w-0 flex-1">
@@ -291,7 +378,7 @@ function SupportChatContent() {
                   sending={reply.isPending}
                   onSend={(payload) => reply.mutateAsync(payload)}
                   emptyTitle="Chưa có tin nhắn"
-                  emptyHint="Gửi lời chào để bắt đầu hỗ trợ hội viên."
+                  emptyHint="Gửi lời chào để bắt đầu hỗ trợ."
                   quickReplies={QUICK_REPLIES}
                 />
               </div>

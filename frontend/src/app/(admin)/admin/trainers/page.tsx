@@ -15,6 +15,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { trainerApi } from '@/services/trainer.service';
 import { TRAINER_STATUS_META } from '@/lib/status';
 import { TrainerFormDialog } from '@/components/training/trainer-form-dialog';
+import { BranchLabel, usePartnerBranchScope } from '@/components/partner/branch-scope';
 import type { TrainerListItem } from '@/services/types';
 import {
   Search,
@@ -49,6 +50,7 @@ function TrainersPageContent() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<TrainerListItem | null>(null);
+  const branchScope = usePartnerBranchScope();
 
   // Đồng bộ khi điều hướng từ ô tìm kiếm nhanh ở header (?search=...)
   useEffect(() => {
@@ -192,6 +194,7 @@ function TrainersPageContent() {
               <thead className="text-[11px] uppercase tracking-wider text-muted bg-ink border-b border-line">
                 <tr>
                   <th className="py-3 px-4 font-semibold">HLV</th>
+                  {branchScope.enabled && <th className="py-3 px-4 font-semibold">Cơ sở</th>}
                   <th className="py-3 px-4 font-semibold">Chuyên môn</th>
                   <th className="py-3 px-4 font-semibold">Kinh nghiệm</th>
                   <th className="py-3 px-4 font-semibold">Hội viên</th>
@@ -230,6 +233,11 @@ function TrainersPageContent() {
                           </div>
                         </div>
                       </td>
+                      {branchScope.enabled && (
+                        <td className="py-3 px-4">
+                          <BranchLabel branch={t.branch} />
+                        </td>
+                      )}
                       <td className="py-3 px-4 text-neon font-semibold">{t.specialization}</td>
                       <td className="py-3 px-4 text-muted">{t.experienceYears} năm</td>
                       <td className="py-3 px-4">

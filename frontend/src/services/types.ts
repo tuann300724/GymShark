@@ -196,6 +196,9 @@ export interface Room {
   status: string;
   createdAt?: string;
   _count?: { schedules: number };
+  /** Cơ sở chứa phòng (phòng của đối tác) */
+  branchId?: string | null;
+  branch?: { id: string; name: string } | null;
 }
 
 interface MemberProfile {
@@ -324,12 +327,15 @@ export interface AdminCheckInRecord {
   method?: string;
   notes?: string | null;
   durationMinutes?: number | null;
+  /** Cơ sở ghi nhận lượt tập (phòng gym đối tác) */
+  branch?: { id: string; name: string } | null;
   member?: {
     id: string;
     code: string;
     fullName: string;
     phone?: string | null;
     avatarUrl?: string | null;
+    ownerPartnerId?: string | null;
   } | null;
 }
 
@@ -349,6 +355,7 @@ export interface CurrentlyInsideRecord {
     fullName: string;
     phone?: string | null;
     avatarUrl?: string | null;
+    ownerPartnerId?: string | null;
   } | null;
   packageName?: string | null;
   checkInTime: string;
@@ -390,6 +397,7 @@ interface MemberAttendanceRow {
     fullName: string;
     phone?: string | null;
     avatarUrl?: string | null;
+    ownerPartnerId?: string | null;
   };
   totalVisits: number;
   /** Các cơ sở hội viên đã tập trong kỳ (id null = phòng hệ thống), nhiều lượt nhất trước */
@@ -800,6 +808,9 @@ interface SessionMemberInfo {
 
 export interface TrainerPublic {
   id: string;
+  /** Cơ sở chính (PT của đối tác) */
+  branchId?: string | null;
+  branch?: { id: string; name: string } | null;
   specialization: string;
   certification?: string | null;
   experienceYears: number;

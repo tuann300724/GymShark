@@ -15,6 +15,7 @@ import { useToast } from '@/components/ui/toast';
 import { trainerApi } from '@/services/trainer.service';
 import { KeyRound } from 'lucide-react';
 import type { TrainerDetail } from '@/services/types';
+import { BranchSelectField, usePartnerBranchScope } from '@/components/partner/branch-scope';
 
 const trainerSchema = z.object({
   fullName: z.string().min(2, 'Họ tên quá ngắn'),
@@ -51,6 +52,9 @@ export function TrainerFormDialog({ open, onClose, onSaved, editing }: TrainerFo
   const [tempPassword, setTempPassword] = useState<string | null>(null);
   const isEdit = !!editing;
   const isPartnerArea = usePathname()?.startsWith('/partner') ?? false;
+  // Cơ sở chính của PT (khu đối tác) — tạo mới mặc định cơ sở đang chọn ở header
+  const branchScope = usePartnerBranchScope();
+  const [branchId, setBranchId] = useState<string | null>(null);
 
   const {
     register,
@@ -65,6 +69,7 @@ export function TrainerFormDialog({ open, onClose, onSaved, editing }: TrainerFo
   useEffect(() => {
     if (!open) return;
     setTempPassword(null);
+    setBranchId(editing ? (editing.branchId ?? null) : branchScope.currentBranchId);
     if (editing) {
       reset({
         fullName: editing.user.fullName,
@@ -96,6 +101,7 @@ export function TrainerFormDialog({ open, onClose, onSaved, editing }: TrainerFo
         status: 'ACTIVE',
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chỉ đặt lại khi mở form
   }, [open, editing, reset]);
 
   const mutation = useMutation({
@@ -114,6 +120,7 @@ export function TrainerFormDialog({ open, onClose, onSaved, editing }: TrainerFo
         // Đối tác không đặt chiết khấu của GymMaster
         ...(isPartnerArea ? {} : { commissionRate: values.commissionRate }),
         status: values.status,
+        ...(branchScope.enabled ? { branchId } : {}),
       };
       return editing ? trainerApi.update(editing.id, payload) : trainerApi.create(payload);
     },
@@ -261,6 +268,12 @@ export function TrainerFormDialog({ open, onClose, onSaved, editing }: TrainerFo
                 {...register('commissionRate')}
               />
             )}
+            <BranchSelectField
+              id="trainer-branch"
+              label="Cơ sở chính"
+              value={branchId}
+              onChange={setBranchId}
+            />
             <Select
               label="Trạng thái"
               error={errors.status?.message}

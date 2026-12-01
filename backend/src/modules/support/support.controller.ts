@@ -42,6 +42,29 @@ export class SupportController {
     return this.support.myUnread(userId);
   }
 
+  // ---------- Đối tác (chủ + nhân viên đối tác dùng chung 1 hội thoại) ----------
+
+  @Get('partner/me')
+  @Roles(Role.PARTNER)
+  @ApiOperation({ summary: 'Hội thoại của đối tác với đội ngũ Gym Master (tự tạo nếu chưa có)' })
+  partnerThread(@CurrentUser('id') userId: string) {
+    return this.support.getPartnerThread(userId);
+  }
+
+  @Post('partner/me/messages')
+  @Roles(Role.PARTNER)
+  @ApiOperation({ summary: 'Đối tác gửi tin nhắn tới đội ngũ Gym Master' })
+  sendPartner(@CurrentUser('id') userId: string, @Body() dto: SendSupportMessageDto) {
+    return this.support.sendAsPartner(userId, dto);
+  }
+
+  @Get('partner/me/unread')
+  @Roles(Role.PARTNER)
+  @ApiOperation({ summary: 'Số tin Gym Master gửi đối tác chưa đọc' })
+  partnerUnread(@CurrentUser('id') userId: string) {
+    return this.support.partnerUnread(userId);
+  }
+
   // ---------- Đội ngũ CSKH ----------
 
   @Get('conversations')

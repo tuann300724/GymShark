@@ -51,6 +51,12 @@ export default function ForgotPasswordPage() {
     defaultValues: { code: '', newPassword: '', confirmPassword: '' },
   });
 
+  // Mở từ hộp thoại "Đổi mật khẩu" (?email=...) → điền sẵn email
+  useEffect(() => {
+    const preset = new URLSearchParams(window.location.search).get('email');
+    if (preset) emailForm.setValue('email', preset);
+  }, [emailForm]);
+
   useEffect(() => {
     if (expiresIn <= 0 && cooldown <= 0) return;
     const t = setInterval(() => {
@@ -155,6 +161,11 @@ export default function ForgotPasswordPage() {
                 >
                   Gửi mã đặt lại mật khẩu
                 </Button>
+                <p className="text-center text-xs leading-relaxed text-muted">
+                  Nhân viên phòng gym đối tác không nhận được email? Hãy nhờ chủ phòng gym cấp lại
+                  mật khẩu ở mục{' '}
+                  <span className="font-semibold text-chalk">Tài khoản nhân viên</span>.
+                </p>
               </form>
             ) : (
               <form onSubmit={resetForm.handleSubmit(doReset)} className="space-y-4">

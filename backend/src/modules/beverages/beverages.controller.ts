@@ -35,15 +35,15 @@ export class BeveragesController {
 
   @Get("options")
   @Roles(Role.ADMIN, Role.MANAGER, Role.STAFF)
-  options() {
-    return this.beveragesService.options();
+  options(@CurrentUser() actor: BeverageActor) {
+    return this.beveragesService.options(actor);
   }
 
   @Get("dashboard")
   @Roles(Role.ADMIN, Role.MANAGER)
   @ApiOperation({ summary: "Tổng quan kinh doanh nước uống" })
-  dashboard(@Query() query: BeverageQueryDto) {
-    return this.beveragesService.dashboard(query);
+  dashboard(@Query() query: BeverageQueryDto, @CurrentUser() actor: BeverageActor) {
+    return this.beveragesService.dashboard(query, actor);
   }
 
   @Get("products")
@@ -69,8 +69,8 @@ export class BeveragesController {
   @ApiOperation({
     summary: "Xem trước mã sản phẩm sẽ được tự sinh khi thêm mới",
   })
-  nextCode() {
-    return this.beveragesService.nextCode();
+  nextCode(@CurrentUser() actor: BeverageActor) {
+    return this.beveragesService.nextCode(actor);
   }
 
   @Get("products/:id")
@@ -107,8 +107,8 @@ export class BeveragesController {
 
   @Get("members")
   @Roles(Role.ADMIN, Role.MANAGER, Role.STAFF)
-  members(@Query("search") search: string) {
-    return this.beveragesService.searchMembers(search);
+  members(@Query("search") search: string, @CurrentUser() actor: BeverageActor) {
+    return this.beveragesService.searchMembers(search, actor);
   }
 
   @Post("imports")
@@ -122,14 +122,14 @@ export class BeveragesController {
 
   @Get("imports")
   @Roles(Role.ADMIN, Role.MANAGER)
-  imports(@Query() query: BeverageQueryDto) {
-    return this.beveragesService.imports(query);
+  imports(@Query() query: BeverageQueryDto, @CurrentUser() actor: BeverageActor) {
+    return this.beveragesService.imports(query, actor);
   }
 
   @Get("imports/:id")
   @Roles(Role.ADMIN, Role.MANAGER)
-  importDetail(@Param("id", new ParseUUIDPipe()) id: string) {
-    return this.beveragesService.importDetail(id);
+  importDetail(@Param("id", new ParseUUIDPipe()) id: string, @CurrentUser() actor: BeverageActor) {
+    return this.beveragesService.importDetail(id, actor);
   }
 
   @Post("imports/:id/receive")
@@ -155,8 +155,8 @@ export class BeveragesController {
   @ApiOperation({
     summary: "Kiểm tra giao dịch chuyển khoản bán nước trên CASSO",
   })
-  verifySaleTransfer(@Body() dto: CompleteBeverageSaleDto) {
-    return this.beveragesService.verifySaleTransfer(dto);
+  verifySaleTransfer(@Body() dto: CompleteBeverageSaleDto, @CurrentUser() actor: BeverageActor) {
+    return this.beveragesService.verifySaleTransfer(dto, actor);
   }
 
   @Get("sales")
@@ -200,8 +200,8 @@ export class BeveragesController {
 
   @Get("reports")
   @Roles(Role.ADMIN, Role.MANAGER)
-  report(@Query() query: BeverageQueryDto) {
-    return this.beveragesService.report(query);
+  report(@Query() query: BeverageQueryDto, @CurrentUser() actor: BeverageActor) {
+    return this.beveragesService.report(query, actor);
   }
 
   @Get("member/sales")

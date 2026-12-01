@@ -12,13 +12,13 @@ import {
   Newspaper,
   Users,
   UserCog,
+  CalendarClock,
   CreditCard,
   Package,
   QrCode,
   UserCheck,
   CalendarDays,
   Receipt,
-  Dumbbell,
   BarChart3,
   Bell,
   Settings,
@@ -38,6 +38,7 @@ import {
   HandCoins,
   Headset,
 } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 
 type NavItem = {
   name: string;
@@ -122,7 +123,10 @@ const partnerNavigationSections: NavSection[] = [
   },
   {
     title: 'Hợp tác',
-    items: [{ name: 'Hợp đồng & hạng phòng', href: '/partner/partnership', icon: FileSignature }],
+    items: [
+      { name: 'Hợp đồng & hạng phòng', href: '/partner/partnership', icon: FileSignature },
+      { name: 'Nhắn tin Gym Master', href: '/partner/messages', icon: Headset },
+    ],
   },
   {
     title: 'Hội viên & Vận hành',
@@ -136,6 +140,7 @@ const partnerNavigationSections: NavSection[] = [
       { name: 'Huấn luyện viên (PT)', href: '/partner/trainers', icon: UserCheck },
       { name: 'Lịch tập & Lớp học', href: '/partner/schedules', icon: CalendarDays },
       { name: 'Tài khoản nhân viên', href: '/partner/staff', icon: UserCog },
+      { name: 'Ca làm nhân viên', href: '/partner/shifts', icon: CalendarClock },
     ],
   },
   {
@@ -171,7 +176,16 @@ export function getVisibleAdminItems(
   if (area === 'partner') {
     // Nhân viên của đối tác không quản lý tài khoản nhân viên (chỉ chủ đối tác)
     const partnerStaff = Boolean(getStoredUser()?.partnerStaff);
-    return section.items.filter((item) => !(partnerStaff && item.href === '/partner/staff'));
+    return (
+      section.items
+        .filter((item) => !(partnerStaff && item.href === '/partner/staff'))
+        // Nhân viên thấy cùng trang ca làm nhưng ở chế độ "Ca làm của tôi"
+        .map((item) =>
+          partnerStaff && item.href === '/partner/shifts'
+            ? { ...item, name: 'Ca làm của tôi' }
+            : item,
+        )
+    );
   }
   return section.items.filter((item) => {
     if (!canAccessAdminPath(role, item.href)) return false;
@@ -180,6 +194,8 @@ export function getVisibleAdminItems(
 }
 
 const SUPPORT_HREF = '/admin/support-chat';
+/** Khu đối tác: tin nhắn với đội ngũ Gym Master */
+const PARTNER_SUPPORT_HREF = '/partner/messages';
 
 export function AdminSidebar({ area = 'admin' }: { area?: NavArea }) {
   const navigationSections = getNavSections(area);
@@ -192,10 +208,11 @@ export function AdminSidebar({ area = 'admin' }: { area?: NavArea }) {
   }, []);
 
   // Số hội thoại CSKH có tin chưa đọc (socket 'support:message' làm mới ngay)
+  // Khu đối tác: số tin Gym Master gửi doanh nghiệp chưa đọc
   const { data: supportUnreadData } = useQuery({
-    queryKey: ['support-unread', 'staff'],
-    queryFn: supportApi.staffUnread,
-    enabled: area === 'admin' && Boolean(role),
+    queryKey: ['support-unread', area === 'partner' ? 'partner' : 'staff'],
+    queryFn: area === 'partner' ? supportApi.partnerUnread : supportApi.staffUnread,
+    enabled: Boolean(role),
     refetchInterval: 60_000,
     retry: 0,
   });
@@ -219,9 +236,7 @@ export function AdminSidebar({ area = 'admin' }: { area?: NavArea }) {
     <aside className="w-64 border-r border-line bg-surface/95 backdrop-blur-md flex flex-col h-screen sticky top-0 z-30 transition-all select-none">
       {/* Brand Logo Header */}
       <div className="h-16 px-5 flex items-center gap-3 border-b border-line">
-        <div className="size-10 rounded-sm border border-neon/40 bg-ink flex items-center justify-center text-neon">
-          <Dumbbell className="size-5" />
-        </div>
+        <BrandLogo size={44} priority />
         <div>
           <span className="font-display text-base font-extrabold uppercase tracking-tight text-chalk flex items-center gap-1">
             GYM<span className="text-neon">MASTER</span>
@@ -308,7 +323,8 @@ export function AdminSidebar({ area = 'admin' }: { area?: NavArea }) {
                           />
                           <span>{item.name}</span>
                         </div>
-                        {item.href === SUPPORT_HREF && supportUnread > 0 ? (
+                        {(item.href === SUPPORT_HREF || item.href === PARTNER_SUPPORT_HREF) &&
+                        supportUnread > 0 ? (
                           <span className="flex min-w-5 items-center justify-center rounded-full bg-neon px-1.5 py-0.5 text-[10px] font-extrabold text-ink">
                             {supportUnread > 99 ? '99+' : supportUnread}
                           </span>

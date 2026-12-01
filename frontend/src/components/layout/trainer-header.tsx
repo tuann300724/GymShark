@@ -11,7 +11,6 @@ import { authApi } from '@/services/auth.service';
 import NotificationBell from '@/components/notifications/notification-bell';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import {
-  Dumbbell,
   Menu,
   X,
   Bell,
@@ -26,6 +25,7 @@ import {
   Wallet,
   Newspaper,
 } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
@@ -101,9 +101,7 @@ export function TrainerHeader() {
             aria-label="GymMaster — Khu huấn luyện viên"
             className="group flex shrink-0 items-center gap-2.5"
           >
-            <span className="flex size-9 items-center justify-center rounded-sm border border-neon/40 bg-surface text-neon transition-colors group-hover:border-neon/70">
-              <Dumbbell className="size-4" />
-            </span>
+            <BrandLogo size={44} priority />
             <span className="hidden font-display text-lg font-bold uppercase leading-none tracking-wide text-chalk min-[360px]:inline xl:text-xl">
               GYM<span className="text-neon">MASTER</span>
               <span className="ml-2 hidden rounded border border-neon/25 bg-neon/10 px-1.5 py-0.5 align-middle font-sans text-[10px] font-bold uppercase tracking-normal text-neon sm:inline-block">

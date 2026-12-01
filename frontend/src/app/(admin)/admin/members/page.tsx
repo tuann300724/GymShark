@@ -13,6 +13,11 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
 import { MemberCreateDialog } from '@/components/admin/member-create-dialog';
+import {
+  BranchLabel,
+  BranchSelectField,
+  usePartnerBranchScope,
+} from '@/components/partner/branch-scope';
 import { MemberPackageDialog } from '@/components/admin/member-package-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
@@ -60,6 +65,7 @@ function MembersPageContent() {
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState<any>({});
   const [showCreate, setShowCreate] = useState(false);
+  const branchScope = usePartnerBranchScope();
 
   // Đăng ký gói cho hội viên có sẵn tại quầy
   const [cardTarget, setCardTarget] = useState<any>(null);
@@ -162,6 +168,7 @@ function MembersPageContent() {
       emergencyContact: m.emergencyContact || '',
       notes: m.notes || '',
       status: m.status || 'ACTIVE',
+      ...(branchScope.enabled ? { homeBranchId: m.homeBranchId ?? null } : {}),
     });
   };
 
@@ -346,6 +353,9 @@ function MembersPageContent() {
                             {m.email || 'Không có email'}
                           </p>
                           <FaceBadge status={m.faceStatus} />
+                          {branchScope.enabled && (
+                            <BranchLabel branch={m.homeBranch} className="mt-1 block" />
+                          )}
                         </td>
                         <td
                           className="py-3 px-4 align-middle text-muted truncate"
@@ -569,6 +579,14 @@ function MembersPageContent() {
               ]}
               onChange={(e) => setForm({ ...form, status: e.target.value })}
             />
+            <div className="sm:col-span-2">
+              <BranchSelectField
+                id="member-edit-branch"
+                label="Cơ sở đăng ký"
+                value={form.homeBranchId}
+                onChange={(homeBranchId) => setForm({ ...form, homeBranchId })}
+              />
+            </div>
             <Input
               label="Địa chỉ"
               className="sm:col-span-2"

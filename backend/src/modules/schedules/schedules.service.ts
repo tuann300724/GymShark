@@ -8,7 +8,22 @@ import {
 import { Prisma } from "@prisma/client";
 import { SessionType, TrainerStatus } from "../../common/constants/db-enums";
 import { PrismaService } from "../../prisma/prisma.service";
-import { assertInScope, resolveOwnerScope, type OwnerScope } from "../../common/utils/partner-scope";
+import {
+  assertInScope,
+  branchFilter,
+  resolveOwnerScope,
+  type OwnerScope,
+} from "../../common/utils/partner-scope";
+
+/** Buổi tập thuộc cơ sở: theo phòng; buổi chưa gắn phòng thì theo cơ sở chính của PT */
+function sessionBranchWhere(branchId: string): Prisma.TrainingScheduleWhereInput {
+  return {
+    OR: [
+      { room: { is: { branchId } } },
+      { roomId: null, trainer: { is: { branchId } } },
+    ],
+  };
+}
 import { AuditService } from "../audit-logs/audit-logs.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import {
@@ -255,8 +270,12 @@ export class SchedulesService {
   // ---------------------------------------------------------------------------
 
   async findAll(scope: OwnerScope = null) {
+    const branchId = await branchFilter(this.prisma, scope);
     return this.prisma.trainingSchedule.findMany({
-      where: { trainer: { is: { ownerPartnerId: scope } } },
+      where: {
+        trainer: { is: { ownerPartnerId: scope } },
+        ...(branchId ? sessionBranchWhere(branchId) : {}),
+      },
       include: {
         trainer: {
           include: {
@@ -311,7 +330,11 @@ export class SchedulesService {
     const where: Prisma.TrainingScheduleWhereInput = {};
     // Đối tác chỉ thấy lịch của PT phòng mình; hệ thống chỉ thấy lịch PT Gym Master
     if (role !== "TRAINER") {
-      where.trainer = { is: { ownerPartnerId: await this.scopeFor(role, userId) } };
+      const ownerScope = await this.scopeFor(role, userId);
+      where.trainer = { is: { ownerPartnerId: ownerScope } };
+      // Cơ sở của nhân viên / cơ sở chủ đối tác đang chọn
+      const branchId = await branchFilter(this.prisma, ownerScope);
+      if (branchId) where.AND = [sessionBranchWhere(branchId)];
     }
 
     // TRAINER chỉ xem được lịch của chính mình — backend enforce
@@ -337,7 +360,9 @@ export class SchedulesService {
     }
 
     if (search) {
+      // Nối thêm (không ghi đè) — giữ điều kiện lọc cơ sở đã đặt ở trên
       where.AND = [
+        ...((where.AND as Prisma.TrainingScheduleWhereInput[] | undefined) ?? []),
         {
           OR: [
             { title: { contains: search } },
@@ -1112,6 +1137,7 @@ export class SchedulesService {
       await this.notificationsService.notifyAdmins(
         {
           type: "SCHEDULE",
+          aboutMemberId: session.memberId,
           title: "HLV cập nhật tiến độ tập luyện 📝",
           content: `HLV ${progress.trainer?.user?.fullName || "HLV"} đã cập nhật ghi chú buổi tập cho hội viên.`,
           link: "/admin/schedules",

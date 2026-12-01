@@ -123,6 +123,7 @@ export class NotificationTickerService implements OnModuleInit, OnModuleDestroy 
       // Báo tổ quản trị để kịp nhắc khách gia hạn (dedupe theo membershipId)
       await this.notificationsService.notifyAdmins({
         type: 'MEMBERSHIP' as NotificationType,
+        aboutMemberId: m.memberId,
         title: 'Hội viên sắp hết hạn gói ⏰',
         content: `${m.member.fullName} (${m.member.code}) hết hạn gói ${m.package?.name ?? 'tập luyện'} vào ${m.endDate.toLocaleDateString('vi-VN')}.`,
         link: `/admin/members/${m.memberId}`,
@@ -160,6 +161,7 @@ export class NotificationTickerService implements OnModuleInit, OnModuleDestroy 
         // Báo tổ quản trị: hội viên vừa hết hạn (dedupe theo membershipId)
         await this.notificationsService.notifyAdmins({
           type: 'MEMBERSHIP' as NotificationType,
+          aboutMemberId: r.memberId,
           title: 'Hội viên đã hết hạn gói ⚠️',
           content: `${r.member.fullName} (${r.member.code}) đã hết hạn gói ${r.package?.name ?? 'tập luyện'}.`,
           link: `/admin/members/${r.memberId}`,

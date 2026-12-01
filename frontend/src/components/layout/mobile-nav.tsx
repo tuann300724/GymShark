@@ -7,7 +7,8 @@ import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { getNavSections, getVisibleAdminItems, type NavArea } from './admin-sidebar';
 import { getStoredUser } from '@/lib/auth';
-import { Menu, X, Dumbbell } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 
 export function MobileNav({ area = 'admin' }: { area?: NavArea }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -44,9 +45,7 @@ export function MobileNav({ area = 'admin' }: { area?: NavArea }) {
             <div className="relative flex flex-col w-72 max-w-xs bg-surface border-r border-line h-full p-4 shadow-2xl z-50 animate-fade-in">
               <div className="flex items-center justify-between pb-4 border-b border-line">
                 <div className="flex items-center gap-2">
-                  <div className="size-8 rounded-sm border border-neon/40 bg-ink flex items-center justify-center text-neon">
-                    <Dumbbell className="size-4" />
-                  </div>
+                  <BrandLogo size={36} />
                   <span className="font-display font-extrabold uppercase text-sm text-chalk">
                     GYM<span className="text-neon">MASTER</span>
                   </span>

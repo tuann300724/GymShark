@@ -85,6 +85,12 @@ export class PartnerSelfController {
     return this.service.requestRenewal(userId, dto);
   }
 
+  @Get('branch-scope')
+  @ApiOperation({ summary: 'Phạm vi cơ sở của tài khoản đang đăng nhập (ô chọn cơ sở trên header)' })
+  branchScope(@CurrentUser('id') userId: string) {
+    return this.service.getMyBranchScope(userId);
+  }
+
   @Get('branches')
   @ApiOperation({ summary: 'Danh sách cơ sở thuộc doanh nghiệp đang đăng nhập' })
   branches(@CurrentUser('id') userId: string) {

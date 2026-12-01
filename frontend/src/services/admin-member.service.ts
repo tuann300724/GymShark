@@ -12,6 +12,8 @@ export interface CreateMemberPayload {
   dateOfBirth?: string;
   address?: string;
   emergencyContact?: string;
+  /** Cơ sở hội viên đăng ký (khu đối tác) */
+  homeBranchId?: string | null;
 }
 
 export interface CreateMemberResult {

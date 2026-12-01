@@ -6,7 +6,15 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { assertInScope, ownerWhere, type OwnerScope } from '../../common/utils/partner-scope';
+import {
+  assertBranchInScope,
+  assertInScope,
+  BRANCH_BRIEF_SELECT,
+  branchFilter,
+  branchForCreate,
+  ownerWhere,
+  type OwnerScope,
+} from '../../common/utils/partner-scope';
 import { CreateRoomDto, SetRoomStatusDto, UpdateRoomDto } from './dto/room.dto';
 
 @Injectable()
@@ -16,12 +24,15 @@ export class RoomsService {
   private buildRoomInclude() {
     return {
       _count: { select: { schedules: true } },
+      branch: { select: BRANCH_BRIEF_SELECT },
     } satisfies Prisma.RoomInclude;
   }
 
   async findAll(scope: OwnerScope = null) {
+    // Cơ sở đang chọn / cơ sở của nhân viên → chỉ phòng của cơ sở đó
+    const branchId = await branchFilter(this.prisma, scope);
     return this.prisma.room.findMany({
-      where: ownerWhere(scope),
+      where: { ...ownerWhere(scope), ...(branchId ? { branchId } : {}) },
       include: this.buildRoomInclude(),
       orderBy: [{ code: 'asc' }, { createdAt: 'asc' }],
     });
@@ -47,8 +58,10 @@ export class RoomsService {
       throw new ConflictException(`Mã phòng ${dto.code} đã tồn tại.`);
     }
 
+    const branchId = await branchForCreate(this.prisma, scope, dto.branchId);
     const room = await this.prisma.room.create({
       data: {
+        branchId,
         code: dto.code,
         name: dto.name,
         type: dto.type ?? 'GYM_AREA',
@@ -85,6 +98,10 @@ export class RoomsService {
     if (dto.floor !== undefined) data.floor = dto.floor;
     if (dto.description !== undefined) data.description = dto.description;
     if (dto.status !== undefined) data.status = dto.status;
+    const nextBranch = await assertBranchInScope(this.prisma, scope, dto.branchId);
+    if (nextBranch !== undefined) {
+      data.branch = nextBranch ? { connect: { id: nextBranch } } : { disconnect: true };
+    }
 
     const updated = await this.prisma.room.update({
       where: { id },

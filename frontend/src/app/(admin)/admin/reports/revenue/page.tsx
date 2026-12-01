@@ -47,10 +47,40 @@ interface BarDatum {
   value: number;
 }
 
+/** Ngày theo giờ máy, dạng YYYY-MM-DD (khớp khoá `date` backend trả về) */
+function ymd(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Điền đủ từng ngày trong khoảng (mặc định 30 ngày gần nhất) — ngày không có doanh thu = 0 */
+function fillDays(rows: { date: string; revenue: number | string }[], from?: string, to?: string) {
+  const end = to ? new Date(`${to}T00:00:00`) : new Date();
+  const start = from ? new Date(`${from}T00:00:00`) : new Date(end.getTime() - 29 * 86_400_000);
+  const byDate = new Map(rows.map((r) => [r.date.slice(0, 10), Number(r.revenue)]));
+  const out: BarDatum[] = [];
+  for (let d = new Date(start); d <= end && out.length < 366; d.setDate(d.getDate() + 1)) {
+    const key = ymd(d);
+    out.push({ label: key.slice(5).replace('-', '/'), value: byDate.get(key) ?? 0 });
+  }
+  return out;
+}
+
+/** Điền đủ 12 tháng gần nhất — tháng không có doanh thu = 0 */
+function fillMonths(rows: { month: string; revenue: number | string }[]) {
+  const byMonth = new Map(rows.map((r) => [r.month.slice(0, 7), Number(r.revenue)]));
+  const now = new Date();
+  return Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return { label: `${key.slice(5)}/${key.slice(2, 4)}`, value: byMonth.get(key) ?? 0 };
+  });
+}
+
 /** Biểu đồ cột tùy biến (không dùng recharts) — đồng bộ dark/neon */
 function BarChart({ data, height = 180 }: { data: BarDatum[]; height?: number }) {
   const max = Math.max(1, ...data.map((d) => d.value));
-  if (data.length === 0) {
+  const total = data.reduce((sum, d) => sum + d.value, 0);
+  if (data.length === 0 || total === 0) {
     return (
       <EmptyState
         icon={BarChart3}
@@ -59,23 +89,39 @@ function BarChart({ data, height = 180 }: { data: BarDatum[]; height?: number })
       />
     );
   }
+  // Thưa nhãn trục X để không chồng chữ (tối đa ~10 nhãn)
+  const step = Math.max(1, Math.ceil(data.length / 10));
+  const peak = data.findIndex((d) => d.value === max);
   return (
     <div>
-      <div className="flex items-end gap-[3px]" style={{ height }}>
+      <div className="relative flex items-end gap-[3px] border-b border-line" style={{ height }}>
+        {/* Lưới ngang 25% / 50% / 75% */}
+        {[25, 50, 75].map((p) => (
+          <span
+            key={p}
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 border-t border-dashed border-line/60"
+            style={{ bottom: `${p}%` }}
+          />
+        ))}
         {data.map((d, i) => {
-          const h = d.value > 0 ? Math.max(10, Math.round((d.value / max) * 100)) : 3;
+          const h = d.value > 0 ? Math.max(4, Math.round((d.value / max) * 100)) : 1;
           return (
             <div
               key={`${d.label}-${i}`}
-              className="group flex min-w-0 flex-1 flex-col items-center justify-end"
+              className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end"
               title={`${d.label}: ${formatCurrency(d.value)}`}
             >
-              <span className="mb-1 text-[9px] font-mono font-semibold text-chalk opacity-0 transition-opacity group-hover:opacity-100">
+              <span
+                className={`mb-1 whitespace-nowrap font-mono text-[9px] font-semibold text-chalk transition-opacity ${
+                  i === peak ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                }`}
+              >
                 {compactCurrency(d.value)}
               </span>
               <div
                 className={`w-full rounded-t-sm transition-all ${
-                  d.value > 0 ? 'bg-neon/70 group-hover:bg-neon' : 'bg-line/50'
+                  d.value > 0 ? 'bg-neon/70 group-hover:bg-neon' : 'bg-line/60'
                 }`}
                 style={{ height: `${h}%` }}
               />
@@ -87,9 +133,9 @@ function BarChart({ data, height = 180 }: { data: BarDatum[]; height?: number })
         {data.map((d, i) => (
           <span
             key={`${d.label}-x-${i}`}
-            className="min-w-0 flex-1 truncate text-center text-[9px] text-muted"
+            className="min-w-0 flex-1 overflow-visible whitespace-nowrap text-center text-[9px] text-muted"
           >
-            {d.label}
+            {i % step === 0 || i === data.length - 1 ? d.label : ''}
           </span>
         ))}
       </div>
@@ -165,22 +211,11 @@ export default function RevenueReportPage() {
   };
 
   const dayData: BarDatum[] = useMemo(
-    () =>
-      (data?.byDay || []).map((d) => ({
-        label: d.date.slice(5).replace('-', '/'),
-        value: Number(d.revenue),
-      })),
-    [data],
+    () => fillDays(data?.byDay || [], applied.from || undefined, applied.to || undefined),
+    [data, applied.from, applied.to],
   );
 
-  const monthData: BarDatum[] = useMemo(
-    () =>
-      (data?.byMonth || []).map((d) => ({
-        label: d.month,
-        value: Number(d.revenue),
-      })),
-    [data],
-  );
+  const monthData: BarDatum[] = useMemo(() => fillMonths(data?.byMonth || []), [data]);
 
   const s = data?.stats;
 

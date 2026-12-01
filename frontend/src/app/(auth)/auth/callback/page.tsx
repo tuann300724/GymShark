@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { saveSession } from '@/services/auth.service';
 import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dumbbell, AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Loader2 } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { isAdminRole, getPortalHome } from '@/lib/auth';
 
 /**
@@ -48,9 +49,7 @@ export default function GoogleCallbackPage() {
     <div className="flex min-h-screen items-center justify-center bg-ink p-4">
       <Card className="w-full max-w-md border-line bg-surface/95">
         <CardHeader className="space-y-1 text-center">
-          <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-2xl border border-neon/40 bg-surface text-neon">
-            <Dumbbell className="size-7" />
-          </div>
+          <BrandLogo size={88} priority className="mx-auto mb-3" />
           <CardTitle className="font-display text-2xl font-bold uppercase tracking-tight text-chalk">
             Đăng nhập bằng Google
           </CardTitle>

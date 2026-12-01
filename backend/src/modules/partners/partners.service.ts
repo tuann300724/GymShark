@@ -171,10 +171,57 @@ export class PartnersService {
 
   async listMyBranches(userId: string) {
     const partner = await this.getPartnerOfUser(userId);
-    return this.prisma.partnerBranch.findMany({
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+    const branches = await this.prisma.partnerBranch.findMany({
       where: { partnerId: partner.id },
       orderBy: { createdAt: "asc" },
+      include: {
+        _count: {
+          select: {
+            staff: true,
+            trainers: true,
+            members: true,
+            rooms: true,
+            checkIns: { where: { checkInTime: { gte: monthStart } } },
+          },
+        },
+      },
     });
+    // Số liệu nhanh trên thẻ cơ sở: nhân viên, PT, hội viên, phòng, lượt tập tháng này
+    return branches.map(({ _count, ...branch }) => ({
+      ...branch,
+      stats: {
+        staff: _count.staff,
+        trainers: _count.trainers,
+        members: _count.members,
+        rooms: _count.rooms,
+        checkInsThisMonth: _count.checkIns,
+      },
+    }));
+  }
+
+  /**
+   * Phạm vi cơ sở của tài khoản đang đăng nhập — để header khu đối tác hiện ô chọn cơ sở.
+   * Nhân viên được gắn cơ sở → lockedBranchId (không đổi được); chủ đối tác → chọn tự do.
+   */
+  async getMyBranchScope(userId: string) {
+    const partner = await this.getPartnerOfUser(userId);
+    const [user, branches] = await Promise.all([
+      this.prisma.user.findUnique({ where: { id: userId }, select: { branchId: true } }),
+      this.prisma.partnerBranch.findMany({
+        where: { partnerId: partner.id },
+        select: { id: true, name: true, status: true },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
+    const isOwner = partner.userId?.toLowerCase() === userId.toLowerCase();
+    const locked =
+      !isOwner && user?.branchId
+        ? (branches.find((b) => b.id.toLowerCase() === user.branchId!.toLowerCase())?.id ?? null)
+        : null;
+    return { isOwner, lockedBranchId: locked, branches };
   }
 
   async createBranch(userId: string, dto: PartnerBranchDto) {
@@ -245,6 +292,31 @@ export class PartnersService {
     await assertPartnerOwner(this.prisma, userId);
     const { partner, branch } = await this.getOwnBranch(userId, branchId);
     this.assertCanManage(partner);
+    // Không xoá cơ sở còn người/phòng gắn vào — tránh dữ liệu mất liên kết
+    const [staff, trainers, rooms, members, checkIns, payments] = await Promise.all([
+      this.prisma.user.count({ where: { branchId: branch.id } }),
+      this.prisma.trainer.count({ where: { branchId: branch.id } }),
+      this.prisma.room.count({ where: { branchId: branch.id } }),
+      this.prisma.member.count({ where: { homeBranchId: branch.id } }),
+      this.prisma.checkIn.count({ where: { branchId: branch.id } }),
+      this.prisma.payment.count({ where: { branchId: branch.id } }),
+    ]);
+    const attached = [
+      staff && `${staff} nhân viên`,
+      trainers && `${trainers} PT`,
+      rooms && `${rooms} phòng tập`,
+      members && `${members} hội viên`,
+    ].filter(Boolean);
+    if (attached.length) {
+      throw new BadRequestException(
+        `Cơ sở còn ${attached.join(", ")}. Hãy chuyển họ sang cơ sở khác trước khi xoá.`,
+      );
+    }
+    if (checkIns || payments) {
+      throw new BadRequestException(
+        "Cơ sở đã có lịch sử lượt tập / thu tiền nên không thể xoá. Hãy chuyển trạng thái sang Tạm ngưng.",
+      );
+    }
     await this.prisma.partnerBranch.delete({ where: { id: branch.id } });
     await this.audit.log({
       userId,

@@ -129,7 +129,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (!user || user.status !== "ACTIVE")
         throw new Error("Tài khoản không hợp lệ hoặc đã bị khoá.");
       if (
-        !["ADMIN", "MANAGER", "STAFF", "TRAINER", "MEMBER"].includes(user.role)
+        !["ADMIN", "MANAGER", "STAFF", "TRAINER", "MEMBER", "PARTNER"].includes(
+          user.role,
+        )
       ) {
         throw new Error("Vai trò tài khoản không hợp lệ.");
       }

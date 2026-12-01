@@ -528,7 +528,8 @@ export function SessionFormDialog({
                 .filter((r: any) => r.status === 'AVAILABLE' || r.id === editing?.room?.id)
                 .map((r: any) => ({
                   value: r.id,
-                  label: `${r.name} (${r.capacity} chỗ${r.code ? ` · ${r.code}` : ''})`,
+                  // Phòng của đối tác: kèm tên cơ sở để chọn đúng nơi tập
+                  label: `${r.name} (${r.capacity} chỗ${r.code ? ` · ${r.code}` : ''})${r.branch ? ` — ${r.branch.name}` : ''}`,
                 })),
             ]}
             {...register('roomId')}

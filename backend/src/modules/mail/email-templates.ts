@@ -9,6 +9,9 @@
  * (họ tên). Luôn escape HTML trước khi chèn vào template để chống HTML injection.
  */
 
+/** Content-ID của logo gắn inline (mail.service tự đính kèm khi HTML có tham chiếu này) */
+export const MAIL_LOGO_CID = "gymmaster-logo";
+
 const BRAND = {
   ink: "#0B0D0F",
   surface: "#15191D",
@@ -47,12 +50,21 @@ function layout(
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:${BRAND.surface};border:1px solid ${BRAND.line};border-radius:16px;overflow:hidden;">
             <tr>
               <td style="padding:24px 32px;border-bottom:1px solid ${BRAND.line};">
-                <div style="font-family:Impact,'Arial Narrow',Arial,sans-serif;font-size:22px;font-weight:700;letter-spacing:1px;color:${BRAND.chalk};text-transform:uppercase;">
-                  Gym<span style="color:${BRAND.neon};">Master</span> Pro
-                </div>
-                <div style="font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:${BRAND.muted};margin-top:4px;">
-                  Hệ thống Quản lý Vận hành Phòng Gym
-                </div>
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="padding-right:14px;vertical-align:middle;">
+                      <img src="cid:${MAIL_LOGO_CID}" width="48" height="48" alt="GymMaster Pro" style="display:block;width:48px;height:48px;" />
+                    </td>
+                    <td style="vertical-align:middle;">
+                      <div style="font-family:Impact,'Arial Narrow',Arial,sans-serif;font-size:22px;font-weight:700;letter-spacing:1px;color:${BRAND.chalk};text-transform:uppercase;">
+                        Gym<span style="color:${BRAND.neon};">Master</span> Pro
+                      </div>
+                      <div style="font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:${BRAND.muted};margin-top:4px;">
+                        Hệ thống Quản lý Vận hành Phòng Gym
+                      </div>
+                    </td>
+                  </tr>
+                </table>
               </td>
             </tr>
             <tr>
@@ -262,6 +274,55 @@ export function staffAccountInviteEmail(params: {
       "",
       "Hãy đổi mật khẩu ngay sau lần đăng nhập đầu tiên.",
       "Nếu bạn không mong đợi lời mời này, hãy liên hệ quản trị viên.",
+    ].join("\n"),
+  };
+}
+
+/** Chủ phòng gym đối tác cấp lại mật khẩu cho nhân viên — gửi mật khẩu tạm mới */
+export function staffPasswordResetEmail(params: {
+  email: string;
+  fullName: string;
+  temporaryPassword: string;
+  businessName: string;
+}): VerificationCodeEmail {
+  const fullName = escapeHtml(params.fullName.trim());
+  const email = escapeHtml(params.email);
+  const temporaryPassword = escapeHtml(params.temporaryPassword);
+  const businessName = escapeHtml(params.businessName);
+
+  return {
+    subject: "Mật khẩu tài khoản nhân viên đã được cấp lại — GymMaster Pro",
+    html: layout(
+      `
+      <h1 style="margin:0 0 12px;font-size:20px;line-height:1.4;color:${BRAND.chalk};">
+        Xin chào ${fullName},
+      </h1>
+      <p style="margin:0 0 20px;font-size:14px;line-height:1.7;color:${BRAND.muted};">
+        Chủ phòng gym <strong style="color:${BRAND.chalk};">${businessName}</strong> vừa cấp lại mật khẩu cho tài khoản nhân viên của bạn. Mật khẩu cũ không còn dùng được.
+      </p>
+      <div style="margin:24px 0;padding:18px 20px;background:${BRAND.ink};border:1px solid ${BRAND.line};border-radius:14px;">
+        <p style="margin:0 0 12px;font-size:13px;color:${BRAND.muted};">Email đăng nhập</p>
+        <p style="margin:0 0 20px;font-size:16px;font-weight:700;color:${BRAND.chalk};">${email}</p>
+        <p style="margin:0 0 12px;font-size:13px;color:${BRAND.muted};">Mật khẩu tạm thời mới</p>
+        <div style="font-family:'Courier New',Courier,monospace;font-size:20px;font-weight:700;line-height:1.5;overflow-wrap:anywhere;color:${BRAND.neon};">
+          ${temporaryPassword}
+        </div>
+      </div>
+      <p style="margin:0;font-size:13px;line-height:1.7;color:${BRAND.chalk};">
+        Hãy đăng nhập và đổi sang mật khẩu của riêng bạn ngay (menu tài khoản → Đổi mật khẩu).
+      </p>
+    `,
+      "Nếu bạn không yêu cầu cấp lại mật khẩu, hãy liên hệ ngay chủ phòng gym.",
+    ),
+    text: [
+      `Xin chào ${params.fullName.trim()},`,
+      "",
+      `Chủ phòng gym ${params.businessName} vừa cấp lại mật khẩu cho tài khoản nhân viên của bạn.`,
+      "",
+      `Email: ${params.email}`,
+      `Mật khẩu tạm thời mới: ${params.temporaryPassword}`,
+      "",
+      "Hãy đăng nhập và đổi sang mật khẩu của riêng bạn ngay.",
     ].join("\n"),
   };
 }

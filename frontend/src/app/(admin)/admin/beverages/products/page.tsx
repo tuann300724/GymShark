@@ -87,9 +87,12 @@ export default function BeverageProductsPage() {
   const [detailId, setDetailId] = useState('');
   const [form, setForm] = useState<ProductForm>(EMPTY_FORM);
   const [canManage, setCanManage] = useState(false);
+  const [isPartner, setIsPartner] = useState(false);
 
   useEffect(() => {
-    setCanManage(['ADMIN', 'MANAGER'].includes(getStoredUser()?.role || ''));
+    // Admin/quản lý Gym Master + chủ và nhân viên đối tác (sản phẩm riêng của doanh nghiệp đối tác)
+    setCanManage(['ADMIN', 'MANAGER', 'PARTNER'].includes(getStoredUser()?.role || ''));
+    setIsPartner(getStoredUser()?.role === 'PARTNER');
   }, []);
 
   const { data: options } = useQuery({
@@ -208,6 +211,12 @@ export default function BeverageProductsPage() {
           <h1 className="mt-1 font-display text-3xl font-bold uppercase text-chalk">
             Sản phẩm nước uống
           </h1>
+          {isPartner && (
+            <p className="mt-1 max-w-2xl text-sm text-muted">
+              Danh mục riêng của doanh nghiệp bạn, dùng chung cho mọi cơ sở. Tồn kho, nhập kho và
+              bán tại quầy tính theo cơ sở đang chọn ở thanh trên cùng.
+            </p>
+          )}
         </div>
         {canManage && (
           <Button onClick={openCreate}>

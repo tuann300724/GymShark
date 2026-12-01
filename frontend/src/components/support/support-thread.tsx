@@ -128,7 +128,9 @@ export function SupportThread({
                       <p className="mb-1 pl-1 text-[11px] font-semibold text-muted">
                         {m.senderSide === 'STAFF'
                           ? `${m.sender.fullName} · Gym Master`
-                          : m.sender.fullName}
+                          : m.senderSide === 'PARTNER'
+                            ? `${m.sender.fullName} · Đối tác`
+                            : m.sender.fullName}
                       </p>
                     )}
                     <div

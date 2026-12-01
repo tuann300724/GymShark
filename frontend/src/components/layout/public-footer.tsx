@@ -2,7 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Dumbbell, MapPin, Phone, Mail, Facebook, Instagram, Youtube } from 'lucide-react';
+import { MapPin, Phone, Mail, Facebook, Instagram, Youtube } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 
 const QUICK_LINKS = [
   { name: 'Trang chủ', href: '/' },
@@ -31,9 +32,7 @@ export function PublicFooter() {
           {/* Brand */}
           <div className="space-y-4">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <span className="flex size-9 items-center justify-center rounded-sm border border-neon/40 bg-surface text-neon">
-                <Dumbbell className="size-[18px]" />
-              </span>
+              <BrandLogo size={48} />
               <span className="font-display text-xl font-bold uppercase leading-none tracking-wide text-chalk">
                 GYM<span className="text-neon">MASTER</span>
               </span>

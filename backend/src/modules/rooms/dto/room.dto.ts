@@ -56,6 +56,12 @@ export class CreateRoomDto {
   @IsOptional()
   @IsIn(ROOM_STATUSES, { message: 'Trạng thái phòng không hợp lệ' })
   status?: RoomStatus;
+
+  @ApiPropertyOptional({ description: 'Cơ sở chứa phòng (chỉ đối tác). Rỗng = chưa gán' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  branchId?: string | null;
 }
 
 export class UpdateRoomDto extends PartialType(CreateRoomDto) {}

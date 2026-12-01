@@ -12,6 +12,11 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { CassoMatch, CassoService } from "../casso/casso.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import {
+  branchFilter,
+  branchForCreate,
+  resolveOwnerScope,
+} from "../../common/utils/partner-scope";
+import {
   BeverageProductDto,
   BeverageQueryDto,
   BeverageStockAdjustmentDto,
@@ -30,6 +35,16 @@ type StockRow = {
   stockQuantity: Prisma.Decimal | number;
 };
 
+/**
+ * Phạm vi dữ liệu nước uống của người thao tác:
+ * - partnerId null  → hệ thống Gym Master (sản phẩm/địa điểm không gắn đối tác)
+ * - partnerId có    → đối tác; branchLoc = địa điểm kho của cơ sở đang lọc (null = mọi cơ sở)
+ */
+interface BeverageScope {
+  partnerId: string | null;
+  branchLoc: string | null;
+}
+
 @Injectable()
 export class BeveragesService {
   constructor(
@@ -39,11 +54,87 @@ export class BeveragesService {
     private readonly notificationsService: NotificationsService,
   ) {}
 
-  async options() {
+  // ---------------------------------------------------------------------------
+  // Phạm vi đối tác / cơ sở
+  // ---------------------------------------------------------------------------
+
+  private async scope(actor?: BeverageActor): Promise<BeverageScope> {
+    const owner = await resolveOwnerScope(this.prisma, actor);
+    if (!owner) return { partnerId: null, branchLoc: null };
+    const partnerId = owner.toLowerCase();
+    const branchId = await branchFilter(this.prisma, owner);
+    return {
+      partnerId,
+      branchLoc: branchId ? await this.ensureLocation(partnerId, branchId) : null,
+    };
+  }
+
+  /** Địa điểm kho của một cơ sở đối tác (tự tạo lần đầu, id = id cơ sở viết thường) */
+  private async ensureLocation(partnerId: string, partnerBranchId: string) {
+    const locId = partnerBranchId.toLowerCase();
+    const exists = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT id FROM dbo.Branch WHERE id = ${locId}
+    `);
+    if (exists.length) return locId;
+    const branch = await this.prisma.partnerBranch.findUnique({
+      where: { id: partnerBranchId },
+      select: { name: true, address: true, phone: true, partner: { select: { businessName: true } } },
+    });
+    if (!branch) throw new BadRequestException("Không tìm thấy cơ sở của đối tác");
+    try {
+      await this.prisma.$executeRaw(Prisma.sql`
+        INSERT INTO dbo.Branch
+          (id, name, address, phone, status, createdAt, updatedAt, ownerPartnerId, partnerBranchId)
+        VALUES
+          (${locId}, ${`${branch.name} · ${branch.partner.businessName}`}, ${branch.address ?? null},
+           ${branch.phone ?? null}, N'ACTIVE', SYSDATETIME(), SYSDATETIME(), ${partnerId}, ${locId})
+      `);
+    } catch (error) {
+      // Hai request cùng tạo địa điểm → bản ghi đã có, dùng lại
+      if (!this.isUniqueViolation(error)) throw error;
+    }
+    return locId;
+  }
+
+  /** Địa điểm ghi nhận thao tác kho mới (nhập, bán, điều chỉnh) */
+  private async writeLocation(
+    scope: BeverageScope,
+    tx?: Prisma.TransactionClient,
+  ): Promise<string> {
+    if (!scope.partnerId) return this.defaultLocationId(tx);
+    if (scope.branchLoc) return scope.branchLoc;
+    const branchId = await branchForCreate(this.prisma, scope.partnerId, undefined);
+    if (!branchId) {
+      throw new BadRequestException(
+        "Hãy chọn cơ sở ở thanh trên cùng trước khi nhập kho, bán hoặc điều chỉnh tồn kho.",
+      );
+    }
+    return this.ensureLocation(scope.partnerId, branchId);
+  }
+
+  /** Điều kiện sản phẩm thuộc phạm vi (alias bảng BeverageProduct) */
+  private productScopeSql(scope: BeverageScope, alias = "p") {
+    return scope.partnerId
+      ? Prisma.sql`${Prisma.raw(alias)}.ownerPartnerId = ${scope.partnerId}`
+      : Prisma.sql`${Prisma.raw(alias)}.ownerPartnerId IS NULL`;
+  }
+
+  /** Điều kiện địa điểm kho thuộc phạm vi (cột branchId) */
+  private locationScopeSql(scope: BeverageScope, column: string) {
+    const col = Prisma.raw(column);
+    if (scope.branchLoc) return Prisma.sql`${col} = ${scope.branchLoc}`;
+    return scope.partnerId
+      ? Prisma.sql`${col} IN (SELECT id FROM dbo.Branch WHERE ownerPartnerId = ${scope.partnerId})`
+      : Prisma.sql`${col} IN (SELECT id FROM dbo.Branch WHERE ownerPartnerId IS NULL)`;
+  }
+
+  async options(actor?: BeverageActor) {
+    const scope = await this.scope(actor);
     const categories = await this.prisma.$queryRaw<{ category: string }[]>(Prisma.sql`
       SELECT DISTINCT category
-      FROM dbo.BeverageProduct
+      FROM dbo.BeverageProduct AS p
       WHERE category IS NOT NULL AND LTRIM(RTRIM(category)) <> N''
+        AND ${this.productScopeSql(scope)}
       ORDER BY category
     `);
     return { categories: categories.map((item) => item.category) };
@@ -52,7 +143,7 @@ export class BeveragesService {
   private async defaultLocationId(tx?: Prisma.TransactionClient) {
     const query = Prisma.sql`
       SELECT TOP (1) id FROM dbo.Branch
-      WHERE UPPER(status) = N'ACTIVE'
+      WHERE UPPER(status) = N'ACTIVE' AND ownerPartnerId IS NULL
       ORDER BY createdAt, id
     `;
     const rows = tx
@@ -98,6 +189,7 @@ export class BeveragesService {
   private async cassoSaleMatch(
     dto: CompleteBeverageSaleDto,
     items: { productId: string; quantity: number }[],
+    scope: BeverageScope,
   ): Promise<CassoMatch | null> {
     if (dto.paymentMethod !== "BANK_TRANSFER") {
       throw new BadRequestException(
@@ -128,8 +220,9 @@ export class BeveragesService {
       { id: string; sellingPrice: Prisma.Decimal | number }[]
     >(Prisma.sql`
       SELECT id, sellingPrice
-      FROM dbo.BeverageProduct
+      FROM dbo.BeverageProduct AS p
       WHERE status = N'ACTIVE' AND id IN (${Prisma.join(productIds)})
+        AND ${this.productScopeSql(scope)}
     `);
     if (products.length !== items.length) {
       throw new BadRequestException(
@@ -171,9 +264,9 @@ export class BeveragesService {
     return match;
   }
 
-  async verifySaleTransfer(dto: CompleteBeverageSaleDto) {
+  async verifySaleTransfer(dto: CompleteBeverageSaleDto, actor?: BeverageActor) {
     const items = this.combineSaleItems(dto);
-    const match = await this.cassoSaleMatch(dto, items);
+    const match = await this.cassoSaleMatch(dto, items, await this.scope(actor));
     return match
       ? {
           matched: true,
@@ -226,28 +319,32 @@ export class BeveragesService {
   }
 
   /** Xem trước mã sẽ được tự sinh khi thêm sản phẩm mới (không khóa, chỉ tham khảo). */
-  async nextCode() {
+  async nextCode(actor?: BeverageActor) {
+    const scope = await this.scope(actor);
     const rows = await this.prisma.$queryRaw<{ code: string }[]>(Prisma.sql`
-      SELECT code FROM dbo.BeverageProduct
+      SELECT code FROM dbo.BeverageProduct AS p WHERE ${this.productScopeSql(scope)}
     `);
     return {
       code: this.computeNextProductCode(rows.map((row) => row.code)),
     };
   }
 
-  /** Sinh mã kế tiếp bên trong transaction đã giữ khóa (UPDLOCK, HOLDLOCK). */
+  /** Sinh mã kế tiếp (trong phạm vi chủ sở hữu) bên trong transaction đã giữ khóa. */
   private async nextProductCodeLocked(
     tx: Prisma.TransactionClient,
+    scope: BeverageScope,
   ): Promise<string> {
     const rows = await tx.$queryRaw<{ code: string }[]>(Prisma.sql`
-      SELECT code FROM dbo.BeverageProduct WITH (UPDLOCK, HOLDLOCK)
+      SELECT code FROM dbo.BeverageProduct AS p WITH (UPDLOCK, HOLDLOCK)
+      WHERE ${this.productScopeSql(scope)}
     `);
     return this.computeNextProductCode(rows.map((row) => row.code));
   }
 
   async products(query: BeverageQueryDto, actor: BeverageActor) {
     this.validateRange(query);
-    const filters: Prisma.Sql[] = [];
+    const scope = await this.scope(actor);
+    const filters: Prisma.Sql[] = [this.productScopeSql(scope)];
     if (actor.role === "STAFF" || query.includeInactive !== "true") {
       filters.push(Prisma.sql`p.status = N'ACTIVE'`);
     }
@@ -272,7 +369,7 @@ export class BeveragesService {
         COALESCE(SUM(v.stockQuantity), 0) AS stockQuantity
       FROM dbo.BeverageProduct AS p
       LEFT JOIN dbo.vw_BeverageStock AS v
-        ON v.productId = p.id
+        ON v.productId = p.id AND ${this.locationScopeSql(scope, "v.branchId")}
       ${where}
       GROUP BY p.id, p.code, p.name, p.category, p.brand, p.unit, p.volumeMl,
         p.costPrice, p.sellingPrice, p.minStock, p.status, p.description
@@ -301,6 +398,7 @@ export class BeveragesService {
   }
 
   async product(id: string, actor?: BeverageActor) {
+    const scope = await this.scope(actor);
     const staffProductFilter =
       actor?.role === "STAFF"
         ? Prisma.sql`AND p.status = N'ACTIVE'`
@@ -317,9 +415,11 @@ export class BeveragesService {
       LEFT JOIN (
         SELECT productId, SUM(stockQuantity) AS stockQuantity
         FROM dbo.vw_BeverageStock
+        WHERE ${this.locationScopeSql(scope, "branchId")}
         GROUP BY productId
       ) AS v ON v.productId = p.id
       WHERE p.id = CONVERT(uniqueidentifier, ${id})
+        AND ${this.productScopeSql(scope)}
         ${staffProductFilter}
     `);
     if (!rows.length)
@@ -338,36 +438,37 @@ export class BeveragesService {
       throw new BadRequestException("Tồn kho đầu kỳ cần có lý do điều chỉnh.");
     }
     const id = randomUUID();
+    const scope = await this.scope(actor);
     let finalCode = dto.code?.trim() || "";
+    // Tồn đầu kỳ ghi vào cơ sở đang chọn — xác định trước transaction
+    const locationId =
+      dto.initialStock && dto.initialStock > 0 ? await this.writeLocation(scope) : null;
     try {
       await this.prisma.$transaction(async (tx) => {
         let code = dto.code?.trim();
         if (code) {
           const duplicate = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
-            SELECT TOP (1) id FROM dbo.BeverageProduct WITH (UPDLOCK, HOLDLOCK)
-            WHERE code = ${code}
+            SELECT TOP (1) id FROM dbo.BeverageProduct AS p WITH (UPDLOCK, HOLDLOCK)
+            WHERE code = ${code} AND ${this.productScopeSql(scope)}
           `);
           if (duplicate.length) {
             throw new ConflictException("Mã sản phẩm đã được sử dụng.");
           }
         } else {
           // Không truyền mã: tự sinh mã kế tiếp dựa trên các mã đã có sẵn
-          code = await this.nextProductCodeLocked(tx);
+          code = await this.nextProductCodeLocked(tx, scope);
         }
         finalCode = code;
-        const locationId =
-          dto.initialStock && dto.initialStock > 0
-            ? await this.defaultLocationId(tx)
-            : null;
         await tx.$executeRaw(Prisma.sql`
           INSERT INTO dbo.BeverageProduct
             (id, code, name, category, brand, unit, volumeMl, costPrice,
-             sellingPrice, minStock, status, description, createdAt, updatedAt)
+             sellingPrice, minStock, status, description, createdAt, updatedAt, ownerPartnerId)
           VALUES
             (CONVERT(uniqueidentifier, ${id}), ${code}, ${dto.name.trim()},
              ${dto.category?.trim() || null}, ${dto.brand?.trim() || null}, ${dto.unit.trim()},
              ${dto.volumeMl ?? null}, ${dto.costPrice}, ${dto.sellingPrice}, ${dto.minStock},
-             ${dto.status ?? "ACTIVE"}, ${dto.description?.trim() || null}, SYSDATETIME(), SYSDATETIME())
+             ${dto.status ?? "ACTIVE"}, ${dto.description?.trim() || null}, SYSDATETIME(), SYSDATETIME(),
+             ${scope.partnerId})
         `);
         if (dto.initialStock && dto.initialStock > 0) {
           await tx.$executeRaw(Prisma.sql`
@@ -391,9 +492,9 @@ export class BeveragesService {
       action: "BEVERAGE_PRODUCT_CREATE",
       entity: "BeverageProduct",
       entityId: id,
-      metadata: { code: finalCode, name: dto.name },
+      metadata: { code: finalCode, name: dto.name, partnerId: scope.partnerId },
     });
-    return this.product(id);
+    return this.product(id, actor);
   }
 
   async updateProduct(
@@ -401,10 +502,11 @@ export class BeveragesService {
     dto: UpdateBeverageProductDto,
     actor: BeverageActor,
   ) {
+    const scope = await this.scope(actor);
     const current = await this.prisma.$queryRaw<{ id: string; code: string }[]>(
       Prisma.sql`
-        SELECT id, code FROM dbo.BeverageProduct
-        WHERE id = CONVERT(uniqueidentifier, ${id})
+        SELECT id, code FROM dbo.BeverageProduct AS p
+        WHERE id = CONVERT(uniqueidentifier, ${id}) AND ${this.productScopeSql(scope)}
       `,
     );
     if (!current.length)
@@ -439,8 +541,9 @@ export class BeveragesService {
     if (dto.code !== undefined && dto.code.trim() !== current[0].code) {
       const duplicate = await this.prisma.$queryRaw<{ id: string }[]>(
         Prisma.sql`
-          SELECT TOP (1) id FROM dbo.BeverageProduct
+          SELECT TOP (1) id FROM dbo.BeverageProduct AS p
           WHERE code = ${dto.code.trim()} AND id <> CONVERT(uniqueidentifier, ${id})
+            AND ${this.productScopeSql(scope)}
         `,
       );
       if (duplicate.length)
@@ -465,13 +568,16 @@ export class BeveragesService {
       entityId: id,
       metadata: { fields: Object.keys(dto) },
     });
-    return this.product(id);
+    return this.product(id, actor);
   }
 
   async deleteProduct(id: string, actor: BeverageActor) {
+    const scope = await this.scope(actor);
     const result = await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE dbo.BeverageProduct SET status = N'INACTIVE', updatedAt = SYSDATETIME()
-      WHERE id = CONVERT(uniqueidentifier, ${id}) AND status <> N'INACTIVE'
+      UPDATE p SET status = N'INACTIVE', updatedAt = SYSDATETIME()
+      FROM dbo.BeverageProduct AS p
+      WHERE p.id = CONVERT(uniqueidentifier, ${id}) AND p.status <> N'INACTIVE'
+        AND ${this.productScopeSql(scope)}
     `);
     if (!result)
       throw new NotFoundException("Không tìm thấy sản phẩm đang kinh doanh");
@@ -484,28 +590,62 @@ export class BeveragesService {
     return { success: true };
   }
 
-  async searchMembers(search: string) {
+  async searchMembers(search: string, actor?: BeverageActor) {
     const value = search?.trim();
     if (!value || value.length < 2) return [];
     const like = `%${value}%`;
-    return this.prisma.$queryRaw<any[]>(Prisma.sql`
-      SELECT TOP (20) id, code, fullName, phone, email, status
-      FROM dbo.Member
-      WHERE status = N'ACTIVE'
-        AND (
+    const scope = await this.scope(actor);
+    const fuzzy = Prisma.sql`(
           fullName COLLATE Latin1_General_100_CI_AI LIKE ${like} COLLATE Latin1_General_100_CI_AI
           OR code COLLATE Latin1_General_100_CI_AI LIKE ${like} COLLATE Latin1_General_100_CI_AI
           OR phone COLLATE Latin1_General_100_CI_AI LIKE ${like} COLLATE Latin1_General_100_CI_AI
+        )`;
+    if (!scope.partnerId) {
+      // Gym Master: chỉ hội viên của hệ thống (hội viên riêng của đối tác không thuộc phạm vi)
+      return this.prisma.$queryRaw<any[]>(Prisma.sql`
+        SELECT TOP (20) id, code, fullName, phone, email, status
+        FROM dbo.Member
+        WHERE status = N'ACTIVE' AND ownerPartnerId IS NULL AND ${fuzzy}
+        ORDER BY fullName
+      `);
+    }
+    // Đối tác: tìm tự do hội viên của phòng mình + hội viên Gym Master đang tập / đã check-in
+    // hôm nay tại phòng; hội viên Gym Master khác chỉ khi nhập đúng mã / SĐT
+    return this.prisma.$queryRaw<any[]>(Prisma.sql`
+      SELECT TOP (20) id, code, fullName, phone,
+        CASE WHEN ownerPartnerId IS NULL THEN NULL ELSE email END AS email, status
+      FROM dbo.Member AS m
+      WHERE status = N'ACTIVE'
+        AND (
+          (ownerPartnerId = ${scope.partnerId} AND ${fuzzy})
+          OR (ownerPartnerId IS NULL AND (code = ${value} OR phone = ${value}))
+          OR (
+            ownerPartnerId IS NULL AND ${fuzzy}
+            AND EXISTS (
+              SELECT 1 FROM dbo.CheckIn AS c
+              WHERE TRY_CONVERT(uniqueidentifier, c.memberId) = m.id
+                AND c.partnerId = CONVERT(uniqueidentifier, ${scope.partnerId})
+                AND (c.status = N'CHECKED_IN' OR c.checkInTime >= CAST(SYSDATETIME() AS date))
+            )
+          )
         )
       ORDER BY fullName
     `);
   }
 
+  /** Hội viên được mua tại quầy của phạm vi này (đối tác: hội viên riêng hoặc hội viên Gym Master) */
+  private memberScopeSql(scope: BeverageScope) {
+    return scope.partnerId
+      ? Prisma.sql`(ownerPartnerId IS NULL OR ownerPartnerId = ${scope.partnerId})`
+      : Prisma.sql`ownerPartnerId IS NULL`;
+  }
+
   async createImport(dto: CreateBeverageImportDto, actor: BeverageActor) {
     const id = randomUUID();
     const code = `N-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const scope = await this.scope(actor);
+    const locationId = await this.writeLocation(scope);
     await this.prisma.$transaction(async (tx) => {
-      const locationId = await this.defaultLocationId(tx);
       await tx.$executeRaw(Prisma.sql`
         INSERT INTO dbo.BeverageImport
           (id, code, branchId, supplierName, supplierPhone, importDate, status,
@@ -522,8 +662,9 @@ export class BeveragesService {
           ? Prisma.sql`CAST(${new Date(item.expiryDate)} AS date)`
           : Prisma.sql`CAST(NULL AS date)`;
         const product = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
-          SELECT id FROM dbo.BeverageProduct WITH (UPDLOCK, HOLDLOCK)
+          SELECT id FROM dbo.BeverageProduct AS p WITH (UPDLOCK, HOLDLOCK)
           WHERE id = CONVERT(uniqueidentifier, ${item.productId}) AND status = N'ACTIVE'
+            AND ${this.productScopeSql(scope)}
         `);
         if (!product.length) {
           throw new BadRequestException(
@@ -551,14 +692,15 @@ export class BeveragesService {
       action: "BEVERAGE_IMPORT_CREATE",
       entity: "BeverageImport",
       entityId: id,
-      metadata: { code, itemCount: dto.items.length },
+      metadata: { code, itemCount: dto.items.length, location: locationId },
     });
-    return this.importDetail(id);
+    return this.importDetail(id, actor);
   }
 
-  async imports(query: BeverageQueryDto) {
+  async imports(query: BeverageQueryDto, actor?: BeverageActor) {
     this.validateRange(query);
-    const filters: Prisma.Sql[] = [];
+    const scope = await this.scope(actor);
+    const filters: Prisma.Sql[] = [this.locationScopeSql(scope, "v.branchId")];
     filters.push(...this.dateFilters(query, Prisma.sql`v.importDate`));
     if (query.search) {
       const like = `%${query.search.trim()}%`;
@@ -588,14 +730,17 @@ export class BeveragesService {
     }));
   }
 
-  async importDetail(id: string) {
+  async importDetail(id: string, actor?: BeverageActor) {
+    const scope = await this.scope(actor);
     const headers = await this.prisma.$queryRaw<any[]>(Prisma.sql`
-      SELECT i.*, creator.fullName AS createdByName,
+      SELECT i.*, b.name AS branchName, creator.fullName AS createdByName,
         receiver.fullName AS receivedByName
       FROM dbo.BeverageImport AS i
+      LEFT JOIN dbo.Branch AS b ON b.id = i.branchId
       LEFT JOIN dbo.[User] AS creator ON creator.id = i.createdById
       LEFT JOIN dbo.[User] AS receiver ON receiver.id = i.receivedById
       WHERE i.id = CONVERT(uniqueidentifier, ${id})
+        AND ${this.locationScopeSql(scope, "i.branchId")}
     `);
     if (!headers.length)
       throw new NotFoundException("Không tìm thấy phiếu nhập");
@@ -621,6 +766,8 @@ export class BeveragesService {
   }
 
   async receiveImport(id: string, actor: BeverageActor) {
+    // Chỉ nhận phiếu thuộc phạm vi (ném 404 nếu phiếu của đối tác / cơ sở khác)
+    await this.importDetail(id, actor);
     try {
       await this.prisma.$executeRaw(Prisma.sql`
         EXEC dbo.usp_ReceiveBeverageImport
@@ -651,11 +798,12 @@ export class BeveragesService {
       entity: "BeverageImport",
       entityId: id,
     });
-    return this.importDetail(id);
+    return this.importDetail(id, actor);
   }
 
   async createSale(dto: CompleteBeverageSaleDto, actor: BeverageActor) {
     const items = this.combineSaleItems(dto);
+    const scope = await this.scope(actor);
     const previousSale = await this.prisma.$queryRaw<
       { id: string; status: string }[]
     >(Prisma.sql`
@@ -678,8 +826,10 @@ export class BeveragesService {
     const discount = dto.discountAmount ?? 0;
     const cassoMatch =
       dto.paymentMethod === "BANK_TRANSFER"
-        ? await this.cassoSaleMatch(dto, items)
+        ? await this.cassoSaleMatch(dto, items, scope)
         : null;
+    // Cơ sở ghi nhận hoá đơn — xác định trước transaction (có thể tạo địa điểm kho lần đầu)
+    const locationId = await this.writeLocation(scope);
     if (dto.paymentMethod === "BANK_TRANSFER" && !cassoMatch) {
       throw new BadRequestException(
         "Chưa xác nhận được giao dịch CASSO. Hóa đơn chưa được tạo và tồn kho chưa bị trừ.",
@@ -765,13 +915,13 @@ export class BeveragesService {
           const member = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
             SELECT id FROM dbo.Member WITH (UPDLOCK, HOLDLOCK)
             WHERE id = CONVERT(uniqueidentifier, ${dto.memberId}) AND status = N'ACTIVE'
+              AND ${this.memberScopeSql(scope)}
           `);
           if (!member.length) {
             throw new BadRequestException(
               "Hội viên không tồn tại hoặc không hoạt động.",
             );
           }
-          const locationId = await this.defaultLocationId(tx);
 
           await tx.$executeRaw(Prisma.sql`
             INSERT INTO dbo.BeverageSale
@@ -790,8 +940,9 @@ export class BeveragesService {
           for (const item of items) {
             const products = await tx.$queryRaw<any[]>(Prisma.sql`
               SELECT id, sellingPrice, costPrice
-              FROM dbo.BeverageProduct WITH (UPDLOCK, HOLDLOCK)
+              FROM dbo.BeverageProduct AS p WITH (UPDLOCK, HOLDLOCK)
               WHERE id = CONVERT(uniqueidentifier, ${item.productId}) AND status = N'ACTIVE'
+                AND ${this.productScopeSql(scope)}
             `);
             if (!products.length) {
               throw new BadRequestException(
@@ -904,24 +1055,45 @@ export class BeveragesService {
     });
 
     const saleInfo = await this.saleDetail(saleId, actor);
-    await this.notificationsService.notifyAdmins(
-      {
-        type: "PAYMENT",
-        title: "Đơn bán đồ uống mới 🥤",
-        content: `Nhân viên ${actor.fullName || "Nhân viên"} vừa bán đơn ${code} — tổng tiền ${Number(saleInfo.finalAmount || 0).toLocaleString("vi-VN")}đ (${dto.paymentMethod === "CASH" ? "Tiền mặt" : "Chuyển khoản"}).`,
-        link: "/admin/beverages",
-        referenceType: "BEVERAGE_SALE",
-        referenceId: saleId,
-      },
-      actor.id,
-    );
+    const content = `Nhân viên ${actor.fullName || "Nhân viên"} vừa bán đơn ${code} — tổng tiền ${Number(saleInfo.totalAmount || 0).toLocaleString("vi-VN")}đ (${dto.paymentMethod === "CASH" ? "Tiền mặt" : "Chuyển khoản"}).`;
+    if (scope.partnerId) {
+      // Đơn của phòng đối tác: báo chủ đối tác (không báo đội Gym Master)
+      const owner = await this.prisma.partner.findUnique({
+        where: { id: scope.partnerId },
+        select: { userId: true },
+      });
+      if (owner?.userId && owner.userId.toLowerCase() !== actor.id.toLowerCase()) {
+        await this.notificationsService.create({
+          userId: owner.userId,
+          type: "PAYMENT",
+          title: "Đơn bán nước uống mới 🥤",
+          content,
+          link: "/partner/beverages",
+          referenceType: "BEVERAGE_SALE",
+          referenceId: saleId,
+        });
+      }
+    } else {
+      await this.notificationsService.notifyAdmins(
+        {
+          type: "PAYMENT",
+          title: "Đơn bán đồ uống mới 🥤",
+          content,
+          link: "/admin/beverages",
+          referenceType: "BEVERAGE_SALE",
+          referenceId: saleId,
+        },
+        actor.id,
+      );
+    }
 
     return saleInfo;
   }
 
   async sales(query: BeverageQueryDto, actor: BeverageActor) {
     this.validateRange(query);
-    const filters: Prisma.Sql[] = [];
+    const scope = await this.scope(actor);
+    const filters: Prisma.Sql[] = [this.locationScopeSql(scope, "v.branchId")];
     if (actor.role === "STAFF")
       filters.push(
         Prisma.sql`v.staffId = CONVERT(uniqueidentifier, ${actor.id})`,
@@ -973,13 +1145,25 @@ export class BeveragesService {
       actor?.role === "STAFF"
         ? Prisma.sql`AND s.staffId = CONVERT(uniqueidentifier, ${actor.id})`
         : Prisma.empty;
+    // Không có actor = gọi nội bộ (hội viên xem hoá đơn của chính mình đã được kiểm tra trước)
+    const locationFilter = actor
+      ? Prisma.sql`AND ${this.locationScopeSql(await this.scope(actor), "s.branchId")}`
+      : Prisma.empty;
     const rows = await this.prisma.$queryRaw<any[]>(Prisma.sql`
       SELECT s.*, m.code AS memberCode,
-        m.fullName AS memberName, m.phone AS memberPhone, u.fullName AS staffName
+        m.fullName AS memberName, m.phone AS memberPhone, u.fullName AS staffName,
+        -- Thông tin nơi bán in trên hoá đơn: cơ sở đối tác (nếu có) hoặc địa điểm Gym Master
+        COALESCE(pb.name, b.name) AS branchName,
+        COALESCE(pb.address, b.address) AS branchAddress,
+        COALESCE(pb.phone, b.phone) AS branchPhone,
+        pt.businessName AS sellerName
       FROM dbo.BeverageSale AS s
       INNER JOIN dbo.Member AS m ON m.id = s.memberId
       INNER JOIN dbo.[User] AS u ON u.id = s.staffId
-      WHERE s.id = CONVERT(uniqueidentifier, ${id}) ${staffFilter}
+      LEFT JOIN dbo.Branch AS b ON b.id = s.branchId
+      LEFT JOIN dbo.PartnerBranch AS pb ON pb.id = TRY_CONVERT(uniqueidentifier, b.partnerBranchId)
+      LEFT JOIN dbo.Partner AS pt ON pt.id = TRY_CONVERT(uniqueidentifier, b.ownerPartnerId)
+      WHERE s.id = CONVERT(uniqueidentifier, ${id}) ${staffFilter} ${locationFilter}
     `);
     if (!rows.length)
       throw new NotFoundException("Không tìm thấy hóa đơn bán nước");
@@ -1007,7 +1191,11 @@ export class BeveragesService {
   }
 
   async stock(query: BeverageQueryDto, actor: BeverageActor) {
-    const filters: Prisma.Sql[] = [Prisma.sql`p.status = N'ACTIVE'`];
+    const scope = await this.scope(actor);
+    const filters: Prisma.Sql[] = [
+      Prisma.sql`p.status = N'ACTIVE'`,
+      this.productScopeSql(scope),
+    ];
     if (query.productId)
       filters.push(
         Prisma.sql`p.id = CONVERT(uniqueidentifier, ${query.productId})`,
@@ -1029,6 +1217,7 @@ export class BeveragesService {
       LEFT JOIN (
         SELECT productId, SUM(stockQuantity) AS stockQuantity
         FROM dbo.vw_BeverageStock
+        WHERE ${this.locationScopeSql(scope, "branchId")}
         GROUP BY productId
       ) AS v ON v.productId = p.id
       WHERE ${Prisma.join(filters, " AND ")}
@@ -1043,7 +1232,11 @@ export class BeveragesService {
 
   async movements(query: BeverageQueryDto, actor: BeverageActor) {
     this.validateRange(query);
-    const filters: Prisma.Sql[] = [];
+    const scope = await this.scope(actor);
+    const filters: Prisma.Sql[] = [
+      this.productScopeSql(scope),
+      this.locationScopeSql(scope, "sm.branchId"),
+    ];
     if (query.productId)
       filters.push(
         Prisma.sql`sm.productId = CONVERT(uniqueidentifier, ${query.productId})`,
@@ -1077,12 +1270,14 @@ export class BeveragesService {
   async adjustStock(dto: BeverageStockAdjustmentDto, actor: BeverageActor) {
     if (!dto.reason.trim())
       throw new BadRequestException("Cần ghi lý do điều chỉnh kho.");
+    const scope = await this.scope(actor);
+    const locationId = await this.writeLocation(scope);
     const result = await this.prisma.$transaction(
       async (tx) => {
-        const locationId = await this.defaultLocationId(tx);
         const product = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
-          SELECT id FROM dbo.BeverageProduct WITH (UPDLOCK, HOLDLOCK)
+          SELECT id FROM dbo.BeverageProduct AS p WITH (UPDLOCK, HOLDLOCK)
           WHERE id = CONVERT(uniqueidentifier, ${dto.productId}) AND status = N'ACTIVE'
+            AND ${this.productScopeSql(scope)}
         `);
         if (!product.length)
           throw new NotFoundException(
@@ -1125,15 +1320,19 @@ export class BeveragesService {
     return { success: true, stockQuantity: result.quantity };
   }
 
-  async dashboard(query: BeverageQueryDto) {
+  async dashboard(query: BeverageQueryDto, actor?: BeverageActor) {
+    const scope = await this.scope(actor);
+    const saleLoc = this.locationScopeSql(scope, "branchId");
+    const sLoc = this.locationScopeSql(scope, "s.branchId");
     const [productRows, saleRows, profitRows, chartRows, topRows] =
       await Promise.all([
         this.prisma.$queryRaw<any[]>(Prisma.sql`
       WITH productStock AS (
         SELECT p.id, p.minStock, COALESCE(SUM(v.stockQuantity), 0) AS quantity
         FROM dbo.BeverageProduct AS p
-        LEFT JOIN dbo.vw_BeverageStock AS v ON v.productId = p.id
-        WHERE p.status = N'ACTIVE'
+        LEFT JOIN dbo.vw_BeverageStock AS v
+          ON v.productId = p.id AND ${this.locationScopeSql(scope, "v.branchId")}
+        WHERE p.status = N'ACTIVE' AND ${this.productScopeSql(scope)}
         GROUP BY p.id, p.minStock
       )
       SELECT COUNT(*) AS productCount, COALESCE(SUM(quantity), 0) AS stockQuantity,
@@ -1148,20 +1347,20 @@ export class BeveragesService {
           COALESCE(SUM(CASE WHEN saleDate >= DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1) THEN recognizedRevenue ELSE 0 END), 0) AS monthRevenue,
           COALESCE(SUM(totalSoldQuantity), 0) AS soldQuantity
         FROM dbo.vw_BeverageSalesStatistics AS v
-        WHERE v.status = N'PAID'
+        WHERE v.status = N'PAID' AND ${saleLoc}
       `),
         this.prisma.$queryRaw<any[]>(Prisma.sql`
         SELECT
           (SELECT COALESCE(SUM(si.lineTotal - si.quantity * si.unitCost), 0)
            FROM dbo.BeverageSaleItem AS si
            INNER JOIN dbo.BeverageSale AS s ON s.id = si.saleId
-           WHERE s.status = N'PAID'
+           WHERE s.status = N'PAID' AND ${sLoc}
              AND s.saleDate >= DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)
           )
           -
           (SELECT COALESCE(SUM(s.discountAmount), 0)
            FROM dbo.BeverageSale AS s
-           WHERE s.status = N'PAID'
+           WHERE s.status = N'PAID' AND ${sLoc}
              AND s.saleDate >= DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1))
           AS grossProfit
       `),
@@ -1169,16 +1368,19 @@ export class BeveragesService {
         SELECT CONVERT(nvarchar(10), CONVERT(date, saleDate), 23) AS label,
           SUM(recognizedRevenue) AS value
         FROM dbo.vw_BeverageSalesStatistics
-        WHERE status = N'PAID'
+        WHERE status = N'PAID' AND ${saleLoc}
           AND saleDate >= DATEADD(day, -29, CONVERT(date, SYSDATETIME()))
         GROUP BY CONVERT(date, saleDate)
         ORDER BY CONVERT(date, saleDate)
       `),
         this.prisma.$queryRaw<any[]>(Prisma.sql`
-        SELECT TOP (5) productId, productCode, productName, soldQuantity, salesRevenue,
-          estimatedGrossProfit
+        SELECT TOP (5) productId, productCode, productName,
+          SUM(soldQuantity) AS soldQuantity, SUM(salesRevenue) AS salesRevenue,
+          SUM(estimatedGrossProfit) AS estimatedGrossProfit
         FROM dbo.vw_BeverageProductSalesStatistics
-        ORDER BY soldQuantity DESC, salesRevenue DESC
+        WHERE ${saleLoc}
+        GROUP BY productId, productCode, productName
+        ORDER BY SUM(soldQuantity) DESC, SUM(salesRevenue) DESC
       `),
       ]);
     const productMetrics = productRows[0] ?? {};
@@ -1210,10 +1412,19 @@ export class BeveragesService {
     };
   }
 
-  async report(query: BeverageQueryDto) {
+  async report(query: BeverageQueryDto, actor?: BeverageActor) {
     this.validateRange(query);
-    const saleFilters: Prisma.Sql[] = [Prisma.sql`v.status = N'PAID'`];
-    const importFilters: Prisma.Sql[] = [Prisma.sql`v.status = N'RECEIVED'`];
+    const scope = await this.scope(actor);
+    const sLoc = this.locationScopeSql(scope, "s.branchId");
+    const pScope = this.productScopeSql(scope);
+    const saleFilters: Prisma.Sql[] = [
+      Prisma.sql`v.status = N'PAID'`,
+      this.locationScopeSql(scope, "v.branchId"),
+    ];
+    const importFilters: Prisma.Sql[] = [
+      Prisma.sql`v.status = N'RECEIVED'`,
+      this.locationScopeSql(scope, "v.branchId"),
+    ];
     saleFilters.push(...this.dateFilters(query, Prisma.sql`v.saleDate`));
     importFilters.push(...this.dateFilters(query, Prisma.sql`v.importDate`));
     const saleWhere = Prisma.sql`WHERE ${Prisma.join(saleFilters, " AND ")}`;
@@ -1243,13 +1454,13 @@ export class BeveragesService {
             (SELECT COALESCE(SUM(si.lineTotal - si.quantity * si.unitCost), 0)
              FROM dbo.BeverageSaleItem AS si
              INNER JOIN dbo.BeverageSale AS s ON s.id = si.saleId
-             WHERE s.status = N'PAID'
+             WHERE s.status = N'PAID' AND ${sLoc}
                ${query.from ? Prisma.sql`AND s.saleDate >= CAST(${query.from} AS date)` : Prisma.empty}
                ${query.to ? Prisma.sql`AND s.saleDate < DATEADD(day, 1, CAST(${query.to} AS date))` : Prisma.empty})
             -
             (SELECT COALESCE(SUM(s.discountAmount), 0)
              FROM dbo.BeverageSale AS s
-             WHERE s.status = N'PAID'
+             WHERE s.status = N'PAID' AND ${sLoc}
                ${query.from ? Prisma.sql`AND s.saleDate >= CAST(${query.from} AS date)` : Prisma.empty}
                ${query.to ? Prisma.sql`AND s.saleDate < DATEADD(day, 1, CAST(${query.to} AS date))` : Prisma.empty})
             AS grossProfit
@@ -1267,10 +1478,11 @@ export class BeveragesService {
             COALESCE(SUM(si.lineTotal), 0) AS salesRevenue,
             COALESCE(SUM(si.lineTotal - si.quantity * si.unitCost), 0) AS grossProfit
           FROM dbo.BeverageProduct AS p
-          LEFT JOIN dbo.BeverageSale AS s ON s.status = N'PAID'
+          LEFT JOIN dbo.BeverageSale AS s ON s.status = N'PAID' AND ${sLoc}
             ${query.from ? Prisma.sql`AND s.saleDate >= CAST(${query.from} AS date)` : Prisma.empty}
             ${query.to ? Prisma.sql`AND s.saleDate < DATEADD(day, 1, CAST(${query.to} AS date))` : Prisma.empty}
           LEFT JOIN dbo.BeverageSaleItem AS si ON si.saleId = s.id AND si.productId = p.id
+          WHERE ${pScope}
           GROUP BY p.id, p.code, p.name
           ORDER BY soldQuantity DESC, p.name
         `),
@@ -1279,10 +1491,11 @@ export class BeveragesService {
             COALESCE(SUM(si.quantity), 0) AS soldQuantity,
             COALESCE(SUM(si.lineTotal), 0) AS salesRevenue
           FROM dbo.BeverageProduct AS p
-          LEFT JOIN dbo.BeverageSale AS s ON s.status = N'PAID'
+          LEFT JOIN dbo.BeverageSale AS s ON s.status = N'PAID' AND ${sLoc}
             ${query.from ? Prisma.sql`AND s.saleDate >= CAST(${query.from} AS date)` : Prisma.empty}
             ${query.to ? Prisma.sql`AND s.saleDate < DATEADD(day, 1, CAST(${query.to} AS date))` : Prisma.empty}
           LEFT JOIN dbo.BeverageSaleItem AS si ON si.saleId = s.id AND si.productId = p.id
+          WHERE ${pScope}
           GROUP BY p.id, p.code, p.name
           ORDER BY soldQuantity ASC, salesRevenue ASC, p.name
         `),

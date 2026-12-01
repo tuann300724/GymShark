@@ -18,6 +18,8 @@ export function countCreditVisits(
 /**
  * Gói lượt đã dùng hết số lượt thì coi như kết thúc: ACTIVE → EXPIRED.
  * Nhờ vậy hội viên đăng ký / gia hạn / đổi gói mới bắt đầu ngay, không phải chờ hết ngày.
+ * Lượt chỉ tính là "đã dùng xong" khi đã check-out: hội viên đang tập (chưa check-out)
+ * vẫn giữ gói đang hoạt động — gói kết thúc ngay sau lần check-out cuối cùng.
  */
 export async function expireUsedUpCreditMemberships(
   prisma: PrismaService,
@@ -38,7 +40,10 @@ export async function expireUsedUpCreditMemberships(
   for (const m of actives) {
     const limit = m.package.visitLimit;
     if (limit == null || limit < 1) continue;
-    if ((await countCreditVisits(prisma, memberId, m.startDate)) >= limit) {
+    const completed = await prisma.checkIn.count({
+      where: { memberId, checkInTime: { gte: m.startDate }, checkOutTime: { not: null } },
+    });
+    if (completed >= limit) {
       await prisma.membership.update({
         where: { id: m.id },
         data: { status: "EXPIRED" },

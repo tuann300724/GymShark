@@ -72,6 +72,7 @@ export const authApi = {
   clearSession: () => {
     if (typeof window === 'undefined') return;
     localStorage.removeItem('gym_access_token');
+    localStorage.removeItem('gym_partner_branch');
     localStorage.removeItem('gym_user');
   },
 };

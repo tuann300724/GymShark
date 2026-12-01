@@ -12,7 +12,11 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import { UsersService } from "./users.service";
 import { AuthService } from "../auth/auth.service";
-import { CreateStaffAccountDto } from "./dto/create-staff-account.dto";
+import {
+  CreateStaffAccountDto,
+  UpdateStaffBranchDto,
+  UpdateStaffDto,
+} from "./dto/create-staff-account.dto";
 import { UpdateStaffStatusDto } from "./dto/update-staff-status.dto";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
@@ -62,6 +66,52 @@ export class UsersController {
     return this.usersService.updateStaffStatus(
       id,
       dto.status,
+      actor.id!,
+      await this.staffScope(actor),
+    );
+  }
+
+  @Post("staff/:id/reset-password")
+  @Roles(Role.ADMIN, Role.MANAGER)
+  @ApiOperation({
+    summary: "Cấp lại mật khẩu nhân viên (chủ đối tác / quản trị) — sinh mật khẩu tạm, gửi email",
+  })
+  async resetStaffPassword(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @CurrentUser() actor: ScopeActor,
+  ) {
+    return this.usersService.resetStaffPassword(id, actor.id!, await this.staffScope(actor));
+  }
+
+  @Post("staff/me/password-help")
+  @Roles(Role.PARTNER)
+  @ApiOperation({ summary: "Nhân viên đối tác quên mật khẩu → nhờ chủ phòng gym cấp lại" })
+  async requestPasswordHelp(@CurrentUser() actor: ScopeActor) {
+    return this.usersService.requestPasswordResetFromOwner(actor.id!);
+  }
+
+  @Patch("staff/:id")
+  @Roles(Role.ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: "Đối tác: sửa họ tên, SĐT, chức vụ, cơ sở của nhân viên" })
+  async updateStaff(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateStaffDto,
+    @CurrentUser() actor: ScopeActor,
+  ) {
+    return this.usersService.updateStaff(id, dto, actor.id!, await this.staffScope(actor));
+  }
+
+  @Patch("staff/:id/branch")
+  @Roles(Role.ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: "Đối tác: đổi cơ sở làm việc của nhân viên" })
+  async updateStaffBranch(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateStaffBranchDto,
+    @CurrentUser() actor: ScopeActor,
+  ) {
+    return this.usersService.updateStaffBranch(
+      id,
+      dto.branchId ?? null,
       actor.id!,
       await this.staffScope(actor),
     );

@@ -20,6 +20,7 @@ import { StatCard } from '@/components/ui/stat-card';
 import { useToast } from '@/components/ui/toast';
 import { formatDate, formatTime, formatDuration, formatDateTime } from '@/lib/utils';
 import { getStoredUser, isPartnerRole } from '@/lib/auth';
+import { BranchLabel, usePartnerBranchScope } from '@/components/partner/branch-scope';
 import {
   Users,
   QrCode,
@@ -45,6 +46,20 @@ const METHOD_META: Record<string, { label: string; icon: typeof HandMetal }> = {
   STAFF: { label: 'Lễ tân', icon: UserCheck },
   FACE_ID: { label: 'Khuôn mặt', icon: ScanFace },
 };
+
+/** Nhãn nguồn hội viên (chỉ đối tác cần phân biệt): cộng đồng Gym Master hay hội viên riêng của phòng */
+function MemberOriginBadge({ ownerPartnerId }: { ownerPartnerId?: string | null }) {
+  const own = Boolean(ownerPartnerId);
+  return (
+    <span
+      className={`ml-2 inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wide ${
+        own ? 'border-neon/40 bg-neon/10 text-neon' : 'border-line bg-ink text-muted'
+      }`}
+    >
+      {own ? 'Hội viên phòng' : 'Cộng đồng'}
+    </span>
+  );
+}
 
 function todayKey(): string {
   const d = new Date();
@@ -85,6 +100,7 @@ export default function AdminCheckinsPage() {
   });
 
   // ------------------ History list ------------------
+  const branchScope = usePartnerBranchScope();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -361,6 +377,9 @@ export default function AdminCheckinsPage() {
                           <span className="ml-2 font-mono text-[11px] text-neon">
                             {member?.code}
                           </span>
+                          {isPartner && (
+                            <MemberOriginBadge ownerPartnerId={member?.ownerPartnerId} />
+                          )}
                         </p>
                         {/* div chứ không phải p: <Badge> là <div>, để trong <p> sẽ vi phạm HTML (React cảnh báo hydration error) */}
                         <div className="truncate text-xs text-muted">
@@ -497,6 +516,7 @@ export default function AdminCheckinsPage() {
                     <th className="py-2.5 px-4 font-semibold">Check-in</th>
                     <th className="py-2.5 px-4 font-semibold">Check-out</th>
                     <th className="py-2.5 px-4 font-semibold">Thời lượng</th>
+                    {branchScope.enabled && <th className="py-2.5 px-4 font-semibold">Cơ sở</th>}
                     <th className="py-2.5 px-4 font-semibold">Hình thức</th>
                     <th className="py-2.5 px-4 font-semibold">Trạng thái</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Thao tác</th>
@@ -516,7 +536,12 @@ export default function AdminCheckinsPage() {
                               <p className="truncate font-semibold text-chalk">
                                 {c.member?.fullName}
                               </p>
-                              <p className="font-mono text-[10px] text-muted">{c.member?.code}</p>
+                              <p className="font-mono text-[10px] text-muted">
+                                {c.member?.code}
+                                {isPartner && (
+                                  <MemberOriginBadge ownerPartnerId={c.member?.ownerPartnerId} />
+                                )}
+                              </p>
                             </div>
                           </div>
                         </td>
@@ -532,6 +557,11 @@ export default function AdminCheckinsPage() {
                         <td className="whitespace-nowrap py-2.5 px-4 text-chalk">
                           {formatDuration(c.durationMinutes)}
                         </td>
+                        {branchScope.enabled && (
+                          <td className="whitespace-nowrap py-2.5 px-4">
+                            <BranchLabel branch={c.branch} emptyLabel="—" />
+                          </td>
+                        )}
                         <td className="whitespace-nowrap py-2.5 px-4 text-muted">
                           <span className="inline-flex items-center gap-1.5">
                             <methodMeta.icon className="size-3.5" />
@@ -629,7 +659,10 @@ export default function AdminCheckinsPage() {
                     {(m.fullName || '?').charAt(0)}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-chalk">{m.fullName}</p>
+                    <p className="truncate text-sm font-semibold text-chalk">
+                      {m.fullName}
+                      {isPartner && <MemberOriginBadge ownerPartnerId={m.ownerPartnerId} />}
+                    </p>
                     <p className="text-[11px] text-muted">
                       {m.code} • {m.phone || 'Chưa có SĐT'}
                     </p>

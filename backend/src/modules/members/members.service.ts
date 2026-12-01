@@ -16,7 +16,11 @@ import {
 import { uniqueReferralCode } from "../../common/utils/referral-code";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
+  assertBranchInScope,
   assertInScope,
+  BRANCH_BRIEF_SELECT,
+  branchFilter,
+  branchForCreate,
   ownerWhere,
   resolveOwnerScope,
   type ScopeActor,
@@ -74,6 +78,9 @@ export class MembersService {
 
     // Đối tác chỉ thấy hội viên của phòng mình; hệ thống chỉ thấy hội viên Gym Master
     const where: Prisma.MemberWhereInput = { ...ownerWhere(scope) };
+    // Hội viên tập được mọi cơ sở → chỉ lọc khi chủ đối tác chọn cơ sở (nhân viên vẫn thấy toàn bộ)
+    const homeBranchId = await branchFilter(this.prisma, scope, { applyLock: false });
+    if (homeBranchId) where.homeBranchId = homeBranchId;
 
     if (query.search) {
       const q = query.search.trim();
@@ -129,6 +136,7 @@ export class MembersService {
         where,
         include: {
           user: { select: { id: true, email: true, status: true } },
+          homeBranch: { select: BRANCH_BRIEF_SELECT },
           memberships: {
             include: {
               package: { select: { id: true, name: true, durationDays: true } },
@@ -171,6 +179,7 @@ export class MembersService {
     const member = await this.prisma.member.findUnique({
       where: { id },
       include: {
+        homeBranch: { select: BRANCH_BRIEF_SELECT },
         user: {
           select: {
             id: true,
@@ -200,6 +209,9 @@ export class MembersService {
       },
     });
     if (!member) throw new NotFoundException("Không tìm thấy hội viên");
+    if (scope && !member.ownerPartnerId) {
+      return this.communityViewForPartner(member, scope);
+    }
     assertInScope(member.ownerPartnerId, scope, "Không tìm thấy hội viên");
 
     // Thống kê chuyên cần cho tab Attendance
@@ -234,12 +246,146 @@ export class MembersService {
 
     return {
       ...member,
+      memberships: await Promise.all(
+        member.memberships.map(async (m) => ({ ...m, usage: await this.membershipUsage(id, m) })),
+      ),
       attendanceStats: {
         totalVisits,
         lastVisit: lastVisitRow?.checkInTime ?? null,
         avgDuration,
       },
     };
+  }
+
+  /**
+   * Đối tác (chủ/nhân viên) xem hồ sơ hội viên CỘNG ĐỒNG — chế độ chỉ đọc.
+   * Chỉ mở khi hội viên đang có gói còn hiệu lực (đủ điều kiện tập tại phòng) hoặc
+   * đã từng tập tại phòng này. Ẩn hoá đơn/thanh toán với Gym Master, lịch PT và
+   * lượt tập ở phòng khác; thống kê chuyên cần chỉ tính tại phòng đối tác.
+   */
+  private async communityViewForPartner(member: any, partnerId: string) {
+    const now = new Date();
+    const activeMemberships = member.memberships.filter(
+      (m: any) =>
+        m.status === "ACTIVE" &&
+        new Date(m.startDate) <= now &&
+        new Date(m.endDate) >= now,
+    );
+    const visitsHere = await this.prisma.checkIn.findMany({
+      where: { memberId: member.id, partnerId },
+      orderBy: { checkInTime: "desc" },
+      take: 30,
+    });
+    if (activeMemberships.length === 0 && visitsHere.length === 0) {
+      throw new NotFoundException("Không tìm thấy hội viên");
+    }
+
+    const [totalVisits, doneRows] = await Promise.all([
+      this.prisma.checkIn.count({ where: { memberId: member.id, partnerId } }),
+      this.prisma.checkIn.findMany({
+        where: { memberId: member.id, partnerId, checkOutTime: { not: null } },
+        select: { checkInTime: true, checkOutTime: true },
+      }),
+    ]);
+    const avgDuration = doneRows.length
+      ? Math.round(
+          doneRows.reduce(
+            (sum, r) =>
+              sum +
+              Math.max(1, Math.round((r.checkOutTime!.getTime() - r.checkInTime.getTime()) / 60000)),
+            0,
+          ) / doneRows.length,
+        )
+      : 0;
+
+    // Chỉ hiển thị thẻ (gói, thời hạn, mức dùng) — bỏ giá tiền & giao dịch thanh toán
+    const memberships = await Promise.all(
+      member.memberships
+        .filter((m: any) => m.status === "ACTIVE" || m.status === "EXPIRED")
+        .slice(0, 5)
+        .map(async (m: any) => ({
+          id: m.id,
+          status: m.status,
+          startDate: m.startDate,
+          endDate: m.endDate,
+          freezeStartedAt: m.freezeStartedAt,
+          freezeEndsAt: m.freezeEndsAt,
+          package: {
+            id: m.package.id,
+            name: m.package.name,
+            type: m.package.type,
+            durationDays: m.package.durationDays,
+            visitLimit: m.package.visitLimit,
+            gymTierAccess: m.package.gymTierAccess,
+          },
+          payments: [],
+          usage: await this.membershipUsage(member.id, m),
+        })),
+    );
+
+    return {
+      id: member.id,
+      code: member.code,
+      fullName: member.fullName,
+      phone: member.phone,
+      email: member.email,
+      gender: member.gender,
+      dateOfBirth: member.dateOfBirth,
+      address: member.address,
+      status: member.status,
+      joinedAt: member.joinedAt,
+      createdAt: member.createdAt,
+      ownerPartnerId: null,
+      homeBranch: member.homeBranch,
+      user: member.user
+        ? { id: member.user.id, email: member.user.email, avatarUrl: member.user.avatarUrl }
+        : null,
+      memberships,
+      payments: [],
+      schedules: [],
+      checkIns: visitsHere,
+      attendanceStats: {
+        totalVisits,
+        lastVisit: visitsHere[0]?.checkInTime ?? null,
+        avgDuration,
+      },
+      communityView: true,
+    };
+  }
+
+  /**
+   * Mức sử dụng của thẻ — đếm đúng như luồng check-in (checkins.service):
+   * - Gói lượt (CREDIT_BASED): lượt đã dùng kể từ ngày bắt đầu / tổng lượt của gói
+   * - Gói tháng có giới hạn lượt: lượt trong tháng hiện tại (giờ VN) / giới hạn tháng
+   * - Gói tháng không giới hạn: chỉ tính theo ngày (UNLIMITED)
+   */
+  private async membershipUsage(
+    memberId: string,
+    m: { startDate: Date; endDate: Date; status: string; package: { type: string; visitLimit: number | null } },
+  ) {
+    const limit = m.package.visitLimit ?? 0;
+    if (m.package.type === PackageType.CREDIT_BASED && limit > 0) {
+      const used = await this.prisma.checkIn.count({
+        where: { memberId, checkInTime: { gte: m.startDate, lte: m.endDate } },
+      });
+      return { mode: "CREDIT" as const, total: limit, used: Math.min(used, limit) };
+    }
+    if (m.package.type === PackageType.FIXED_TERM && limit > 0) {
+      const now = new Date();
+      const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+      const monthStart = new Date(
+        Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), 1) - 7 * 60 * 60 * 1000,
+      );
+      const from = new Date(Math.max(monthStart.getTime(), m.startDate.getTime()));
+      const used =
+        m.status === "ACTIVE"
+          ? await this.prisma.checkIn.count({
+              where: { memberId, checkInTime: { gte: from, lte: now } },
+            })
+          : 0;
+      return { mode: "MONTHLY_CAP" as const, total: limit, used: Math.min(used, limit) };
+    }
+    return { mode: "UNLIMITED" as const, total: null, used: null };
   }
 
   /** Admin cập nhật hồ sơ / trạng thái hội viên */
@@ -263,6 +409,10 @@ export class MembersService {
       data.emergencyContact = dto.emergencyContact;
     if (dto.notes !== undefined) data.notes = dto.notes;
     if (dto.status !== undefined) data.status = dto.status;
+    const nextBranch = await assertBranchInScope(this.prisma, scope, dto.homeBranchId);
+    if (nextBranch !== undefined) {
+      data.homeBranch = nextBranch ? { connect: { id: nextBranch } } : { disconnect: true };
+    }
 
     if (Object.keys(data).length === 0) {
       throw new BadRequestException("Không có dữ liệu nào để cập nhật");
@@ -458,9 +608,12 @@ export class MembersService {
       );
     }
 
+    // Cơ sở đăng ký: chọn trong form, mặc định cơ sở đang làm việc (header / nhân viên / duy nhất)
+    const homeBranchId = await branchForCreate(this.prisma, scope, dto.homeBranchId);
     const member = await this.prisma.member.create({
       data: {
         ownerPartnerId: scope,
+        homeBranchId,
         userId: null,
         code: await this.genMemberCode(),
         fullName,
@@ -482,18 +635,7 @@ export class MembersService {
       metadata: { memberCode: member.code, fullName, phone, via: "partner", noAccount: true },
     });
 
-    // Mọi động thái của đối tác đều báo quản trị (không kèm dữ liệu liên hệ của hội viên)
-    await this.notificationsService.notifyAdmins(
-      {
-        type: "SYSTEM",
-        title: "Đối tác thêm hội viên riêng",
-        content: `Phòng gym đối tác vừa thêm hội viên ${member.code} (chỉ tập tại phòng đối tác, không có tài khoản).`,
-        link: `/admin/partners/${scope}`,
-        referenceType: "MEMBER_REGISTERED",
-        referenceId: member.id,
-      },
-      actor.id,
-    );
+    // Hội viên riêng là việc kinh doanh riêng của đối tác — không báo đội ngũ Gym Master
 
     return { message: "Đã tạo hội viên mới", member, user: null };
   }

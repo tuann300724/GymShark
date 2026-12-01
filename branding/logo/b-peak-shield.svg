@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Logo GymMaster — khiên chữ M">
+  <rect width="200" height="200" rx="44" fill="#0B0D0F"/>
+  <path d="M100 20 L166 42 V98 C166 140 138 166 100 182 C62 166 34 140 34 98 V42 Z" fill="none" stroke="#B7FF00" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M62 136 V74 L100 114 L138 74 V136" fill="none" stroke="#B7FF00" stroke-width="18" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  <path d="M84 60 L100 44 L116 60" fill="none" stroke="#B7FF00" stroke-width="7" stroke-linecap="square"/>
+</svg>

@@ -205,6 +205,7 @@ export class ClassBookingsService {
     await this.notificationsService.notifyAdmins(
       {
         type: 'SCHEDULE',
+        aboutMemberId: member.id,
         title: 'Đăng ký ca nhóm mới 📅',
         content: `Hội viên ${member.fullName} (${member.code}) vừa đăng ký ca "${session.title}" (${session.startTime.toLocaleString('vi-VN')}).`,
         link: '/admin/schedules',
@@ -255,6 +256,7 @@ export class ClassBookingsService {
     await this.notificationsService.notifyAdmins(
       {
         type: 'SCHEDULE',
+        aboutMemberId: member.id,
         title: 'Hội viên hủy ca nhóm ⚠️',
         content: `Hội viên ${member.fullName} (${member.code}) đã hủy đăng ký ca "${booking.schedule.title}".`,
         link: '/admin/schedules',

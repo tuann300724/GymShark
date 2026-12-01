@@ -697,6 +697,7 @@ export class MemberService {
     await this.notificationsService.notifyAdmins(
       {
         type: "PAYMENT",
+        aboutMemberId: member.id,
         title: "Yêu cầu thanh toán mới cần xác nhận 💳",
         content: `Hội viên ${member.fullName} (${member.code}) vừa gửi yêu cầu ${
           ctx.via === "staff" ? "đăng ký tại quầy" : "đăng ký"
@@ -851,6 +852,7 @@ export class MemberService {
     await this.notificationsService.notifyAdmins(
       {
         type: "PAYMENT",
+        aboutMemberId: member.id,
         title: "Yêu cầu gia hạn gói mới cần xác nhận 💳",
         content: `Hội viên ${member.fullName} (${member.code}) vừa gửi yêu cầu gia hạn gói ${pkg.name} — mã ${paymentCode}, số tiền ${Number(final).toLocaleString("vi-VN")}đ. Vào /admin/payments để xác nhận.`,
         link: "/admin/payments",
@@ -953,6 +955,7 @@ export class MemberService {
     await this.notificationsService.notifyAdmins(
       {
         type: "PAYMENT",
+        aboutMemberId: member.id,
         title: "Hội viên đã hủy yêu cầu thanh toán 🗑️",
         content: `Hội viên ${member.fullName} (${member.code}) đã tự hủy yêu cầu ${packageName} — mã ${payment.code}. Không cần xác nhận nữa.`,
         link: "/admin/payments",

@@ -15,7 +15,8 @@ import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { motion } from 'framer-motion';
-import { Dumbbell, AlertCircle, KeyRound, ArrowLeft } from 'lucide-react';
+import { AlertCircle, KeyRound, ArrowLeft } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { isAdminRole, getPortalHome, CHANGE_PASSWORD_PATH } from '@/lib/auth';
 
 const loginSchema = z.object({
@@ -116,9 +117,7 @@ export default function LoginPage() {
 
         {/* Brand */}
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-2xl border border-neon/40 bg-surface text-neon">
-            <Dumbbell className="size-7" />
-          </div>
+          <BrandLogo size={88} priority className="mx-auto mb-3" />
           <h1 className="font-display text-3xl font-extrabold uppercase leading-none tracking-tight text-chalk">
             GYM<span className="text-neon">MASTER</span> PRO
           </h1>

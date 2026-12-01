@@ -31,6 +31,11 @@ export class SupportConversationQueryDto {
   @IsIn(['ALL', 'OPEN', 'RESOLVED', 'UNREAD'])
   status?: 'ALL' | 'OPEN' | 'RESOLVED' | 'UNREAD';
 
+  @ApiPropertyOptional({ enum: ['ALL', 'MEMBER', 'PARTNER'], description: 'Lọc hội thoại hội viên / đối tác' })
+  @IsOptional()
+  @IsIn(['ALL', 'MEMBER', 'PARTNER'])
+  kind?: 'ALL' | 'MEMBER' | 'PARTNER';
+
   @ApiPropertyOptional({ default: 1 })
   @IsOptional()
   @Type(() => Number)

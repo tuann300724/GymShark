@@ -1,6 +1,7 @@
-import { ForbiddenException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { Role } from "../enums/role.enum";
+import { currentRequest, memoInRequest } from "./request-context";
 
 /**
  * Phạm vi dữ liệu theo đối tác (phòng gym tự quản lý).
@@ -86,3 +87,139 @@ export function assertInScope(
 ): void {
   if ((ownerPartnerId ?? null) !== scope) throw new NotFoundException(message);
 }
+
+// ---------------------------------------------------------------------------
+// Phạm vi CƠ SỞ (PartnerBranch) trong một đối tác
+// ---------------------------------------------------------------------------
+
+/**
+ * Cơ sở áp dụng cho request hiện tại của một đối tác:
+ * - lockedBranchId: nhân viên đối tác được gắn 1 cơ sở → luôn bị khoá vào cơ sở đó.
+ * - selectedBranchId: chủ đối tác (hoặc nhân viên quản lý chung) chọn cơ sở ở header
+ *   (gửi qua header `X-Branch-Id`) — đã kiểm tra thuộc đối tác.
+ * - singleBranchId: đối tác chỉ có 1 cơ sở đang hoạt động → mặc định cơ sở đó.
+ */
+export interface BranchScope {
+  partnerId: string;
+  lockedBranchId: string | null;
+  selectedBranchId: string | null;
+  activeBranchCount: number;
+  singleBranchId: string | null;
+}
+
+/** So sánh id không phân biệt hoa thường (UNIQUEIDENTIFIER SQL Server trả chữ hoa) */
+export function sameId(a?: string | null, b?: string | null): boolean {
+  return Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+}
+
+export async function resolveBranchScope(
+  prisma: PrismaService,
+  partnerId: OwnerScope,
+): Promise<BranchScope | null> {
+  if (!partnerId) return null;
+  return memoInRequest(`branch-scope:${partnerId}`, async () => {
+    const req = currentRequest();
+    const userId = req?.user?.id;
+    const rawHeader = req?.headers?.["x-branch-id"];
+    const header = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader)?.trim() || null;
+
+    const [user, branches] = await Promise.all([
+      userId
+        ? prisma.user.findUnique({
+            where: { id: userId },
+            select: { role: true, ownerPartnerId: true, branchId: true },
+          })
+        : null,
+      prisma.partnerBranch.findMany({
+        where: { partnerId },
+        select: { id: true, status: true },
+      }),
+    ]);
+    const find = (id: string | null | undefined) => branches.find((b) => sameId(b.id, id));
+
+    const locked =
+      user?.role === Role.PARTNER && sameId(user.ownerPartnerId, partnerId) && user.branchId
+        ? (find(user.branchId)?.id ?? null)
+        : null;
+    const active = branches.filter((b) => b.status === "ACTIVE");
+    return {
+      partnerId,
+      lockedBranchId: locked,
+      selectedBranchId: find(header)?.id ?? null,
+      activeBranchCount: active.length,
+      singleBranchId: active.length === 1 ? active[0].id : null,
+    };
+  });
+}
+
+/**
+ * Cơ sở để LỌC danh sách (null = không lọc). `applyLock = false` dùng cho dữ liệu dùng chung
+ * toàn doanh nghiệp (vd hội viên tập được mọi cơ sở): nhân viên gắn cơ sở vẫn thấy toàn bộ,
+ * chỉ khi chủ đối tác chọn cơ sở ở header mới lọc.
+ */
+export async function branchFilter(
+  prisma: PrismaService,
+  partnerId: OwnerScope,
+  { applyLock = true }: { applyLock?: boolean } = {},
+): Promise<string | null> {
+  const scope = await resolveBranchScope(prisma, partnerId);
+  if (!scope) return null;
+  if (scope.lockedBranchId) return applyLock ? scope.lockedBranchId : null;
+  return scope.selectedBranchId;
+}
+
+/** Cơ sở ghi nhận cho thao tác mới (check-in, thu tiền, tạo mới không chọn cơ sở) */
+export async function defaultBranchId(
+  prisma: PrismaService,
+  partnerId: OwnerScope,
+): Promise<string | null> {
+  const scope = await resolveBranchScope(prisma, partnerId);
+  if (!scope) return null;
+  return scope.lockedBranchId ?? scope.selectedBranchId ?? scope.singleBranchId;
+}
+
+/**
+ * Kiểm tra cơ sở do client gửi lên (form tạo/sửa).
+ * - undefined → giữ nguyên. null/"" → bỏ gán (không được khi đang bị khoá cơ sở).
+ * - Phạm vi hệ thống (admin Gym Master) → bỏ qua, không gán cơ sở đối tác.
+ * - Nhân viên bị khoá cơ sở chỉ được dùng đúng cơ sở của mình.
+ */
+export async function assertBranchInScope(
+  prisma: PrismaService,
+  partnerId: OwnerScope,
+  branchId: string | null | undefined,
+): Promise<string | null | undefined> {
+  if (branchId === undefined || !partnerId) return undefined;
+  const scope = await resolveBranchScope(prisma, partnerId);
+  if (!scope) return undefined;
+  if (branchId === null || branchId === "") {
+    if (scope.lockedBranchId) {
+      throw new ForbiddenException("Bạn chỉ được thao tác trong cơ sở của mình");
+    }
+    return null;
+  }
+  const branch = await prisma.partnerBranch.findFirst({
+    where: { id: branchId, partnerId },
+    select: { id: true },
+  });
+  if (!branch) throw new BadRequestException("Cơ sở không thuộc doanh nghiệp của bạn");
+  if (scope.lockedBranchId && !sameId(scope.lockedBranchId, branch.id)) {
+    throw new ForbiddenException("Bạn chỉ được thao tác trong cơ sở của mình");
+  }
+  return branch.id;
+}
+
+/** Cơ sở khi tạo mới: cơ sở client gửi (đã kiểm tra) hoặc cơ sở mặc định của request */
+export async function branchForCreate(
+  prisma: PrismaService,
+  partnerId: OwnerScope,
+  requested: string | null | undefined,
+): Promise<string | null> {
+  if (!partnerId) return null;
+  const checked = await assertBranchInScope(prisma, partnerId, requested);
+  if (checked !== undefined) return checked;
+  return defaultBranchId(prisma, partnerId);
+}
+
+/** Thông tin cơ sở gọn để trả kèm danh sách */
+export const BRANCH_BRIEF_SELECT = { id: true, name: true } as const;

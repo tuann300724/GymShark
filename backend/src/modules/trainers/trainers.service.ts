@@ -13,7 +13,15 @@ import {
 } from "../../common/constants/db-enums";
 import * as bcrypt from "bcryptjs";
 import { PrismaService } from "../../prisma/prisma.service";
-import { assertInScope, ownerWhere, type OwnerScope } from "../../common/utils/partner-scope";
+import {
+  assertBranchInScope,
+  assertInScope,
+  BRANCH_BRIEF_SELECT,
+  branchFilter,
+  branchForCreate,
+  ownerWhere,
+  type OwnerScope,
+} from "../../common/utils/partner-scope";
 import {
   CreateTrainerDto,
   TrainerQueryDto,
@@ -112,6 +120,9 @@ export class TrainersService {
 
     // Đối tác chỉ thấy PT của phòng mình; hệ thống chỉ thấy PT Gym Master
     const where: any = { ...ownerWhere(scope) };
+    // Cơ sở đang chọn (chủ đối tác) / cơ sở của nhân viên → chỉ PT cơ sở đó
+    const branchId = await branchFilter(this.prisma, scope);
+    if (branchId) where.branchId = branchId;
     if (search) {
       where.OR = [
         { user: { fullName: { contains: search } } },
@@ -142,6 +153,7 @@ export class TrainersService {
               schedules: true,
             },
           },
+          branch: { select: BRANCH_BRIEF_SELECT },
         },
         orderBy: { createdAt: "desc" },
         skip,
@@ -173,6 +185,7 @@ export class TrainersService {
             status: true,
           },
         },
+        branch: { select: BRANCH_BRIEF_SELECT },
         trainerMembers: {
           include: {
             member: {
@@ -243,6 +256,8 @@ export class TrainersService {
 
   async create(dto: CreateTrainerDto, actorId?: string, scope: OwnerScope = null) {
     await this.checkEmailAvailable(dto.email);
+    // PT đối tác: cơ sở chọn trong form, mặc định cơ sở đang làm việc
+    const branchId = await branchForCreate(this.prisma, scope, dto.branchId);
 
     const passwordHash = await bcrypt.hash(DEFAULT_TRAINER_PASSWORD, 10);
 
@@ -267,6 +282,7 @@ export class TrainersService {
       const trainer = await tx.trainer.create({
         data: {
           ownerPartnerId: scope,
+          branchId,
           userId: user.id,
           specialization: dto.specialization,
           certification: dto.certification ?? null,
@@ -356,6 +372,8 @@ export class TrainersService {
     if (dto.commissionRate !== undefined && scope === null)
       trainerData.commissionRate = dto.commissionRate;
     if (dto.status !== undefined) trainerData.status = dto.status;
+    const nextBranch = await assertBranchInScope(this.prisma, scope, dto.branchId);
+    if (nextBranch !== undefined) trainerData.branchId = nextBranch;
 
     const updated = await this.prisma.$transaction([
       this.prisma.user.update({

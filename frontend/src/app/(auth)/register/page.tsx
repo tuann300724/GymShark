@@ -17,7 +17,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { motion } from 'framer-motion';
 import { useToast } from '@/components/ui/toast';
 import {
-  Dumbbell,
   AlertCircle,
   UserPlus,
   ArrowLeft,
@@ -26,6 +25,7 @@ import {
   RotateCw,
   Check,
 } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 
 const registerSchema = z
   .object({
@@ -232,9 +232,7 @@ export default function RegisterPage() {
 
         {/* Brand */}
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-2xl border border-neon/40 bg-surface text-neon">
-            <Dumbbell className="size-7" />
-          </div>
+          <BrandLogo size={88} priority className="mx-auto mb-3" />
           <h1 className="font-display text-3xl font-extrabold uppercase leading-none tracking-tight text-chalk">
             GYM<span className="text-neon">MASTER</span> PRO
           </h1>

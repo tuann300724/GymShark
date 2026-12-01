@@ -24,6 +24,7 @@ import { MemberRegisterDto } from "./dto/member-register.dto";
 import { VerifyMemberRegisterDto } from "./dto/verify-member-register.dto";
 import { PartnerRegisterDto } from "./dto/partner-register.dto";
 import { uniqueReferralCode } from "../../common/utils/referral-code";
+import { assertBranchInScope } from "../../common/utils/partner-scope";
 import type { GoogleProfile } from "./google.strategy";
 import { UserRole, UserStatus } from "../../common/constants/db-enums";
 import { CreateStaffAccountDto } from "../users/dto/create-staff-account.dto";
@@ -113,6 +114,8 @@ export class AuthService {
         avatarUrl: user.avatarUrl,
         // Nhân viên của phòng gym đối tác (không phải chủ) — frontend ẩn mục quản lý nhân viên
         partnerStaff: user.role === UserRole.PARTNER && Boolean(user.ownerPartnerId),
+        // Chức vụ nhân viên đối tác — hiển thị cạnh vai trò trên header
+        jobTitle: user.jobTitle ?? null,
         // Tài khoản cấp mật khẩu tạm (PT, đối tác, nhân viên) — frontend bắt đổi ngay
         mustChangePassword: user.mustChangePassword,
       },
@@ -556,23 +559,34 @@ export class AuthService {
       );
     }
 
-    const temporaryPassword = crypto.randomBytes(18).toString("base64url");
+    // Nhân viên đối tác: gắn cơ sở làm việc (kiểm tra thuộc doanh nghiệp). Bỏ trống = quản lý chung.
+    const branchId = ownerPartnerId
+      ? ((await assertBranchInScope(this.prisma, ownerPartnerId, dto.branchId ?? null)) ?? null)
+      : null;
+
+    // Chủ đặt mật khẩu ngay → đăng nhập được luôn, không gửi email.
+    // Không đặt → sinh mật khẩu tạm, gửi email, bắt đổi ở lần đăng nhập đầu (nhân viên đối tác).
+    const ownPassword = dto.password?.trim() ? dto.password : null;
+    const temporaryPassword = ownPassword ?? crypto.randomBytes(18).toString("base64url");
     const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+    const fullName = dto.fullName?.trim() || email.split("@")[0];
     const staff = await this.prisma
       .$transaction(async (tx) => {
         return tx.user.create({
           data: {
             email,
-            fullName: dto.fullName.trim(),
+            fullName,
             phone,
             passwordHash,
             // Nhân viên của phòng gym đối tác dùng vai trò PARTNER, gắn với đối tác chủ quản
             role: ownerPartnerId ? UserRole.PARTNER : UserRole.STAFF,
             ownerPartnerId,
+            branchId,
+            jobTitle: ownerPartnerId ? dto.jobTitle?.trim() || null : null,
             status: "ACTIVE",
             provider: "LOCAL",
             // Nhân viên đối tác nhận mật khẩu tạm qua email → đổi ở lần đăng nhập đầu
-            mustChangePassword: Boolean(ownerPartnerId),
+            mustChangePassword: Boolean(ownerPartnerId) && !ownPassword,
           },
           select: {
             id: true,
@@ -596,15 +610,17 @@ export class AuthService {
         throw error;
       });
 
-    try {
-      await this.mailService.sendStaffAccountInvite({
-        email,
-        fullName: staff.fullName,
-        temporaryPassword,
-      });
-    } catch (error) {
-      await this.prisma.user.delete({ where: { id: staff.id } });
-      throw error;
+    if (!ownPassword) {
+      try {
+        await this.mailService.sendStaffAccountInvite({
+          email,
+          fullName: staff.fullName,
+          temporaryPassword,
+        });
+      } catch (error) {
+        await this.prisma.user.delete({ where: { id: staff.id } });
+        throw error;
+      }
     }
 
     await this.auditService.log({
@@ -620,7 +636,9 @@ export class AuthService {
     });
 
     return {
-      message: "Đã tạo tài khoản nhân viên và gửi mật khẩu tạm thời qua email.",
+      message: ownPassword
+        ? "Đã tạo tài khoản nhân viên. Nhân viên đăng nhập bằng email và mật khẩu vừa đặt."
+        : "Đã tạo tài khoản nhân viên và gửi mật khẩu tạm thời qua email.",
       user: staff,
     };
   }
@@ -877,6 +895,8 @@ export class AuthService {
         avatarUrl: user.avatarUrl,
         // Nhân viên của phòng gym đối tác (không phải chủ) — frontend ẩn mục quản lý nhân viên
         partnerStaff: user.role === UserRole.PARTNER && Boolean(user.ownerPartnerId),
+        // Chức vụ nhân viên đối tác — hiển thị cạnh vai trò trên header
+        jobTitle: user.jobTitle ?? null,
         // Tài khoản cấp mật khẩu tạm (PT, đối tác, nhân viên) — frontend bắt đổi ngay
         mustChangePassword: user.mustChangePassword,
       },

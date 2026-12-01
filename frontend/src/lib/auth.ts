@@ -8,6 +8,8 @@ export interface StoredUser {
   avatarUrl?: string | null;
   /** Nhân viên của phòng gym đối tác (role PARTNER nhưng không phải chủ) */
   partnerStaff?: boolean;
+  /** Chức vụ nhân viên đối tác (Lễ tân, Quản lý cơ sở...) */
+  jobTitle?: string | null;
   /** Tài khoản cấp mật khẩu tạm (PT, đối tác) — phải đổi mật khẩu trước khi dùng */
   mustChangePassword?: boolean;
 }
@@ -57,6 +59,7 @@ const matchPrefix = (pathname: string, prefix: string) =>
 export const PARTNER_PATH_PREFIXES = [
   '/partner/dashboard',
   '/partner/partnership',
+  '/partner/messages',
   '/partner/checkins',
   '/partner/facility-members',
   '/partner/branches',
@@ -66,6 +69,7 @@ export const PARTNER_PATH_PREFIXES = [
   '/partner/trainers',
   '/partner/schedules',
   '/partner/staff',
+  '/partner/shifts',
   '/partner/beverages',
   '/partner/finance',
   '/partner/payments',

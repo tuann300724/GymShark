@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { getStoredUser } from '@/services/auth.service';
 import { Button } from '@/components/ui/button';
 import { Menu, X, Dumbbell, Search, ArrowRight } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
@@ -101,9 +102,7 @@ export function PublicHeader() {
         <div className="flex h-16 items-center justify-between gap-4 lg:h-[68px]">
           {/* Logo */}
           <Link href="/" className="group flex shrink-0 items-center gap-2.5">
-            <span className="flex size-9 items-center justify-center rounded-sm border border-neon/40 bg-surface text-neon transition-colors group-hover:border-neon/70">
-              <Dumbbell size={18} />
-            </span>
+            <BrandLogo size={44} priority />
             <span className="font-display text-xl font-bold uppercase leading-none tracking-wide text-chalk">
               GYM<span className="text-neon">MASTER</span>
             </span>

@@ -135,6 +135,28 @@ export interface PartnerBranchRecord extends PartnerBranchInput {
   notes?: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Số liệu nhanh của cơ sở */
+  stats?: {
+    staff: number;
+    trainers: number;
+    members: number;
+    rooms: number;
+    checkInsThisMonth: number;
+  };
+}
+
+/** Cơ sở gọn trả kèm danh sách nhân viên / PT / hội viên / phòng / lượt tập */
+export interface BranchBrief {
+  id: string;
+  name: string;
+}
+
+/** Phạm vi cơ sở của tài khoản đối tác đang đăng nhập */
+export interface PartnerBranchScope {
+  isOwner: boolean;
+  /** Nhân viên được gắn cơ sở → luôn làm việc ở cơ sở này */
+  lockedBranchId: string | null;
+  branches: Array<{ id: string; name: string; status: string }>;
 }
 
 export const partnerApi = {
@@ -240,6 +262,11 @@ export const partnerApi = {
   /** Hội viên Gym Master (gói nền tảng) đã tập tại phòng của đối tác, 12 tháng gần nhất. */
   getMyNetworkMembers: async (): Promise<PartnerNetworkMembers> => {
     const res = await apiClient.get<PartnerNetworkMembers>('/partners/me/network-members');
+    return res.data;
+  },
+
+  getMyBranchScope: async (): Promise<PartnerBranchScope> => {
+    const res = await apiClient.get<PartnerBranchScope>('/partners/me/branch-scope');
     return res.data;
   },
 

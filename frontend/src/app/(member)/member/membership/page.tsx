@@ -37,9 +37,6 @@ import { MEMBERSHIP_STATUS_META } from '@/lib/status';
 const PAYMENT_METHODS = [
   { value: 'CASH', label: 'Tiền mặt', desc: 'Thanh toán tại quầy lễ tân' },
   { value: 'BANK_TRANSFER', label: 'Chuyển khoản ngân hàng', desc: 'Momo / VCB / ACB...' },
-  { value: 'MOMO', label: 'Ví MoMo', desc: 'Thanh toán nhanh qua ví điện tử' },
-  { value: 'VNPAY', label: 'VNPay', desc: 'Cổng thanh toán VNPay' },
-  { value: 'CREDIT_CARD', label: 'Thẻ tín dụng / ghi nợ', desc: 'Visa, Mastercard...' },
 ];
 
 const EXPIRING_SOON_DAYS = 7;

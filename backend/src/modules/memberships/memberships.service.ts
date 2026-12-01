@@ -227,6 +227,7 @@ export class MembershipsService {
     await this.notificationsService.notifyAdmins(
       {
         type: "MEMBERSHIP",
+        aboutMemberId: membership.memberId,
         title: `Gói tập chuyển trạng thái: ${next} ⚠️`,
         content: `Gói ${membership.package.name} của hội viên ${membership.member.fullName} chuyển từ ${cur} sang ${next}${dto.reason ? ` — lý do: ${dto.reason}` : ""}.`,
         link: "/admin/memberships",
@@ -584,6 +585,7 @@ export class MembershipsService {
     await this.notificationsService.notifyAdmins(
       {
         type: "PAYMENT",
+        aboutMemberId: membership.memberId,
         title: "Cần thu tiền gia hạn gói 💳",
         content: `Lễ tân đã gia hạn +${dto.days} ngày cho hội viên ${membership.member.fullName} (${membership.member.code}) — gói ${membership.package.name}, mã ${code}, số tiền ${Number(membership.package.price).toLocaleString("vi-VN")}đ chờ thu. Vào /admin/payments để xác nhận.`,
         link: "/admin/payments",

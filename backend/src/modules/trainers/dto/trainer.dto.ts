@@ -94,6 +94,12 @@ export class CreateTrainerDto {
   @IsOptional()
   @IsEnum(TrainerStatus, { message: 'Trạng thái không hợp lệ' })
   status?: TrainerStatus;
+
+  @ApiPropertyOptional({ description: 'Cơ sở chính của PT (chỉ đối tác). Rỗng = chưa gán' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  branchId?: string | null;
 }
 
 export class UpdateTrainerDto extends PartialType(CreateTrainerDto) {}

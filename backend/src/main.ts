@@ -5,6 +5,7 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
+import { runWithRequest } from './common/utils/request-context';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -15,6 +16,11 @@ async function bootstrap() {
 
   // 0. Security headers (Helmet) — trước mọi middleware khác
   app.use(helmet());
+
+  // 0a. Ngữ cảnh request (AsyncLocalStorage) — helper phạm vi cơ sở đối tác đọc header X-Branch-Id
+  app.use((req: Parameters<typeof runWithRequest>[0], _res: unknown, next: () => void) =>
+    runWithRequest(req, next),
+  );
 
   // 0b. Body parser — payload vector khuôn mặt (tối đa 5 mẫu × 1024 số) và ảnh
   // chat/thực phẩm dạng data URL base64 đều có thể vượt giới hạn 100kb mặc định.

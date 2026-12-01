@@ -98,6 +98,7 @@ export const trainerApi = {
     hourlyRate?: number;
     commissionRate?: number;
     status?: string;
+    branchId?: string | null;
   }) => {
     const res = await apiClient.post('/trainers', payload);
     return res.data;
@@ -119,6 +120,7 @@ export const trainerApi = {
       hourlyRate: number;
       commissionRate: number;
       status: string;
+      branchId: string | null;
     }>,
   ) => {
     const res = await apiClient.patch(`/trainers/${id}`, payload);

@@ -9,7 +9,12 @@ import { Prisma } from "@prisma/client";
 import { CheckInMethod, PackageType } from "../../common/constants/db-enums";
 import { Role } from "../../common/enums/role.enum";
 import { PrismaService } from "../../prisma/prisma.service";
-import { resolvePartnerIdForUser } from "../../common/utils/partner-scope";
+import {
+  branchFilter,
+  defaultBranchId,
+  resolveBranchScope,
+  resolvePartnerIdForUser,
+} from "../../common/utils/partner-scope";
 import { AuditService } from "../audit-logs/audit-logs.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { FacesService, type FaceMatchResult } from "../faces/faces.service";
@@ -313,6 +318,7 @@ export class CheckinsService {
     fullName: true,
     phone: true,
     avatarUrl: true,
+    ownerPartnerId: true,
   } satisfies Prisma.MemberSelect;
 
   private resolveCheckInMember<T extends { id: string }>(
@@ -449,6 +455,8 @@ export class CheckinsService {
       where: { id: active.id },
       data: { checkOutTime: checkOutAt, status: "CHECKED_OUT" },
     });
+    // Check-out xong lượt cuối của gói lượt → gói kết thúc (lượt chỉ bị trừ hẳn khi check-out)
+    await expireUsedUpCreditMemberships(this.prisma, member.id);
 
     // Thông báo check-out thành công (STEP 8 + Realtime)
     await this.notificationsService.create({
@@ -556,6 +564,8 @@ export class CheckinsService {
       where: { id: active.id },
       data: { checkOutTime: new Date(), status: "CHECKED_OUT" },
     });
+    // Check-out xong lượt cuối của gói lượt → gói kết thúc (lượt chỉ bị trừ hẳn khi check-out)
+    await expireUsedUpCreditMemberships(this.prisma, active.memberId);
     await this.notificationsService.create({
       memberId: active.memberId,
       title: "Check-out thành công 👋",
@@ -569,6 +579,7 @@ export class CheckinsService {
     await this.notificationsService.notifyAdmins(
       {
         type: "CHECKIN",
+        aboutMemberId: match.memberId,
         title: partnerName
           ? "Đối tác check-out hội viên (Face ID) 👋"
           : "Hội viên check-out (Face ID) 👋",
@@ -878,6 +889,19 @@ export class CheckinsService {
     const commissionAmount =
       unitPrice !== null ? Math.round(unitPrice * rate * 100) / 100 : null;
 
+    // Cơ sở ghi nhận lượt tập: cơ sở của nhân viên / cơ sở đang chọn / cơ sở duy nhất.
+    // Doanh nghiệp nhiều cơ sở mà chưa xác định được → buộc chọn để số liệu từng cơ sở đúng.
+    let branchId: string | null = null;
+    if (attributed) {
+      branchId = await defaultBranchId(this.prisma, partner!.id);
+      const branchScope = await resolveBranchScope(this.prisma, partner!.id);
+      if (!branchId && (branchScope?.activeBranchCount ?? 0) > 1) {
+        throw new BadRequestException(
+          "Doanh nghiệp có nhiều cơ sở — chọn cơ sở đang làm việc ở góc trên trước khi check-in.",
+        );
+      }
+    }
+
     const checkIn = await this.createQuotaCheckedIn(member.id, membership.id, {
       memberId: member.id,
       checkInTime: new Date(),
@@ -885,6 +909,7 @@ export class CheckinsService {
       method: dto.method ?? CheckInMethod.STAFF,
       notes: dto.note ?? null,
       partnerId: attributed ? partner!.id : null,
+      branchId,
       unitPrice,
       commissionRate: attributed && !ownMember ? partner!.commissionRate : null,
       commissionAmount,
@@ -904,6 +929,7 @@ export class CheckinsService {
     await this.notificationsService.notifyAdmins(
       {
         type: "CHECKIN",
+        aboutMemberId: member.id,
         title: attributed ? "Đối tác check-in hội viên 💪" : "Check-in tại quầy 💪",
         content: `${attributed ? `${partner!.businessName}: ` : ""}Đã check-in cho ${member.fullName} (${member.code}) lúc ${checkIn.checkInTime.toLocaleTimeString("vi-VN")}.`,
         link: "/admin/checkins",
@@ -979,6 +1005,8 @@ export class CheckinsService {
         member: { select: CheckinsService.memberSelect },
       },
     });
+    // Check-out xong lượt cuối của gói lượt → gói kết thúc (lượt chỉ bị trừ hẳn khi check-out)
+    if (updated.memberId) await expireUsedUpCreditMemberships(this.prisma, updated.memberId);
 
     if (updated.memberId) {
       await this.notificationsService.create({
@@ -995,6 +1023,7 @@ export class CheckinsService {
       await this.notificationsService.notifyAdmins(
         {
           type: "CHECKIN",
+          aboutMemberId: updated.memberId,
           title: partnerName ? "Đối tác check-out hội viên 👋" : "Check-out tại quầy 👋",
           content: `${partnerName ? `${partnerName}: ` : ""}Đã check-out cho ${updated.member?.fullName || "hội viên"} (${updated.member?.code || ""}) lúc ${checkOutAt.toLocaleTimeString("vi-VN")}.`,
           link: "/admin/checkins",
@@ -1049,6 +1078,9 @@ export class CheckinsService {
     // Đối tác: chỉ lịch sử check-in của chính cơ sở mình
     const facilityId = await this.partnerFacilityId(actorRole, actorId);
     if (facilityId) where.partnerId = facilityId;
+    // Cơ sở của nhân viên / cơ sở chủ đối tác đang chọn
+    const branchId = await branchFilter(this.prisma, facilityId);
+    if (branchId) where.branchId = branchId;
 
     if (query.status) where.status = query.status as any;
 
@@ -1095,6 +1127,7 @@ export class CheckinsService {
         orderBy: { [sortBy]: sortOrder },
         skip,
         take: limit,
+        include: { branch: { select: { id: true, name: true } } },
       }),
       this.prisma.checkIn.count({ where }),
     ]);
@@ -1121,6 +1154,7 @@ export class CheckinsService {
           c.checkInTime,
           c.checkOutTime,
         ),
+        branch: c.branch,
         member: this.resolveCheckInMember(membersById, c),
       })),
       total,
@@ -1132,10 +1166,12 @@ export class CheckinsService {
   /** GET /checkins/currently-inside — danh sách hội viên đang có mặt trong phòng */
   async currentlyInside(actorRole?: string, actorId?: string) {
     const facilityId = await this.partnerFacilityId(actorRole, actorId);
+    const branchId = await branchFilter(this.prisma, facilityId);
     const rows = await this.prisma.checkIn.findMany({
       where: {
         status: "CHECKED_IN",
         ...(facilityId ? { partnerId: facilityId } : {}),
+        ...(branchId ? { branchId } : {}),
       },
       orderBy: { checkInTime: "asc" },
     });
@@ -1191,9 +1227,9 @@ export class CheckinsService {
     const now = new Date();
     const where: Prisma.MemberWhereInput = {
       status: "ACTIVE",
-      // Chỉ hội viên cộng đồng (tài khoản hệ thống Gym Master). Hội viên riêng do
-      // đối tác tự tạo (ownerPartnerId != null) nằm ở trang Hội viên của đối tác.
-      ownerPartnerId: null,
+      // Hội viên cộng đồng (tài khoản hệ thống Gym Master) + hội viên riêng do
+      // chính đối tác này tạo. Hội viên riêng của đối tác khác không bao giờ lộ ra.
+      AND: [{ OR: [{ ownerPartnerId: null }, { ownerPartnerId: facilityId }] }],
       memberships: {
         some: {
           status: "ACTIVE",

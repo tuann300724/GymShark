@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getSelectedBranchId } from './partner-branch';
 
 const baseURL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
@@ -17,6 +18,11 @@ apiClient.interceptors.request.use(
       const token = localStorage.getItem('gym_access_token');
       if (token && config.headers) {
         config.headers.Authorization = `Bearer ${token}`;
+      }
+      // Khu đối tác: gửi cơ sở đang chọn để backend lọc theo cơ sở
+      const branchId = getSelectedBranchId();
+      if (branchId && config.headers && localStorage.getItem('gym_user')?.includes('"PARTNER"')) {
+        config.headers['X-Branch-Id'] = branchId;
       }
     }
     return config;

@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { FaceScanner } from '@/components/ui/face-scanner';
 import { useToast } from '@/components/ui/toast';
+import { BranchSelectField, usePartnerBranchScope } from '@/components/partner/branch-scope';
 import apiClient from '@/lib/axios';
 import { formatCurrency, cn } from '@/lib/utils';
 import { paymentApi } from '@/services/payment.service';
@@ -79,6 +80,11 @@ interface Props {
 export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
   const toast = useToast();
   const [step, setStep] = useState<Step>(1);
+  // Cơ sở đăng ký (khu đối tác) — mặc định cơ sở đang chọn ở header
+  const branchScope = usePartnerBranchScope();
+  const [homeBranchId, setHomeBranchId] = useState<string | null | undefined>(undefined);
+  const effectiveHomeBranchId =
+    homeBranchId === undefined ? branchScope.currentBranchId : homeBranchId;
   const [form, setForm] = useState(EMPTY_FORM);
   // Phòng gym đối tác: hội viên không có tài khoản — chỉ hồ sơ + khuôn mặt để check-in
   const [isPartner, setIsPartner] = useState(false);
@@ -262,6 +268,7 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
     if (form.dateOfBirth) payload.dateOfBirth = form.dateOfBirth;
     if (form.address.trim()) payload.address = form.address.trim();
     if (form.emergencyContact.trim()) payload.emergencyContact = form.emergencyContact.trim();
+    if (branchScope.enabled && effectiveHomeBranchId) payload.homeBranchId = effectiveHomeBranchId;
     createMutation.mutate(payload);
   };
 
@@ -394,6 +401,12 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
               placeholder="Nguyễn Văn B - 0911222333"
               value={form.emergencyContact}
               onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })}
+            />
+            <BranchSelectField
+              id="member-home-branch"
+              label="Cơ sở đăng ký"
+              value={effectiveHomeBranchId}
+              onChange={setHomeBranchId}
             />
             <Input
               label="Địa chỉ"

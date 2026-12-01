@@ -16,6 +16,8 @@ import { memberApi } from '@/services/member.service';
 import { getNavSections, getVisibleAdminItems, type NavArea } from './admin-sidebar';
 import { canAccessAdminPath, isPartnerRole } from '@/lib/auth';
 import { partnerApi } from '@/services/partner.service';
+import { BranchSwitcher, usePartnerBranchScope } from '@/components/partner/branch-scope';
+import { HeaderShiftClock } from '@/components/shifts/shift-clock';
 import { PARTNERSHIP_LABELS } from '@/components/admin/partnership';
 import { gymTierLabel } from '@/lib/package-options';
 import { cn, formatCurrency } from '@/lib/utils';
@@ -23,6 +25,7 @@ import { PAYMENT_STATUS_META, PAYMENT_METHOD_LABEL, TRAINER_STATUS_META } from '
 import {
   Search,
   ShieldCheck,
+  UserRound,
   LogOut,
   User as UserIcon,
   ArrowRight,
@@ -194,10 +197,27 @@ export function AdminHeader({ area = 'admin' }: { area?: NavArea }) {
     staleTime: 5 * 60_000,
     retry: false,
   });
-  const partnershipTag =
-    partnership?.partnershipType === 'COMMUNITY' && partnership.gymTier
+  // Chủ đối tác và nhân viên đối tác cùng role PARTNER — tách nhãn để không trông "cùng hạng":
+  // chủ: "CHỦ ĐỐI TÁC · Gym Cộng đồng Premium"; nhân viên: "NHÂN VIÊN · Lễ tân · Cơ sở Q.1"
+  const isPartnerStaff = isPartner && Boolean(user?.partnerStaff);
+  const branchScope = usePartnerBranchScope();
+  const partnershipTag = isPartnerStaff
+    ? [
+        user?.jobTitle,
+        branchScope.lockedBranchId
+          ? branchScope.branchName(branchScope.lockedBranchId)
+          : 'Quản lý chung',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : partnership?.partnershipType === 'COMMUNITY' && partnership.gymTier
       ? `${PARTNERSHIP_LABELS.COMMUNITY} ${gymTierLabel(partnership.gymTier)}`
       : null;
+  const roleLabel = isPartner
+    ? isPartnerStaff
+      ? 'NHÂN VIÊN'
+      : 'CHỦ ĐỐI TÁC'
+    : user?.role || 'ADMIN';
 
   // Danh mục điều hướng (đồng bộ sidebar; ẩn mục STAFF không được xem)
   const navItems = useMemo(
@@ -521,6 +541,21 @@ export function AdminHeader({ area = 'admin' }: { area?: NavArea }) {
     }
   };
 
+  // Nhân viên đối tác quên mật khẩu hiện tại → nhờ chủ phòng gym cấp lại
+  const [askingOwner, setAskingOwner] = useState(false);
+  const askOwnerForReset = async () => {
+    setAskingOwner(true);
+    try {
+      const res = await apiClient.post<{ message: string }>('/users/staff/me/password-help');
+      showSuccess(res.data.message);
+    } catch (err: any) {
+      const message = err?.response?.data?.message || 'Không gửi được yêu cầu. Vui lòng thử lại.';
+      showError(typeof message === 'string' ? message : JSON.stringify(message));
+    } finally {
+      setAskingOwner(false);
+    }
+  };
+
   const statusDot = isSuccess ? 'bg-neon' : isError ? 'bg-danger' : 'bg-muted animate-pulse';
   const statusText = isSuccess
     ? 'Đã kết nối API'
@@ -687,6 +722,11 @@ export function AdminHeader({ area = 'admin' }: { area?: NavArea }) {
 
       {/* Right: Backend Connection Status + Notifications + User Avatar */}
       <div className="flex items-center gap-2 sm:gap-3">
+        {/* Cơ sở đang làm việc (chỉ khu đối tác) */}
+        <BranchSwitcher />
+        {/* Nhân viên đối tác: vào ca / ra ca nhanh */}
+        <HeaderShiftClock />
+
         {/* Backend Status indicator */}
         <div
           title={
@@ -722,9 +762,18 @@ export function AdminHeader({ area = 'admin' }: { area?: NavArea }) {
               <p className="text-xs font-semibold text-chalk leading-tight">
                 {user?.fullName || 'Quản trị viên'}
               </p>
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-neon">
-                <ShieldCheck className="size-3" />
-                {user?.role || 'ADMIN'}
+              <span
+                className={cn(
+                  'inline-flex items-center gap-0.5 text-[10px] font-bold',
+                  isPartnerStaff ? 'text-chalk' : 'text-neon',
+                )}
+              >
+                {isPartnerStaff ? (
+                  <UserRound className="size-3 text-muted" />
+                ) : (
+                  <ShieldCheck className="size-3" />
+                )}
+                {roleLabel}
                 {partnershipTag && (
                   <span className="ml-1 font-semibold text-muted">· {partnershipTag}</span>
                 )}
@@ -798,6 +847,27 @@ export function AdminHeader({ area = 'admin' }: { area?: NavArea }) {
                 value={currentPassword}
                 onChange={(event) => setCurrentPassword(event.target.value)}
               />
+              <div className="rounded-lg border border-line bg-ink px-3 py-2.5 text-xs text-muted">
+                <p className="font-semibold text-chalk">Quên mật khẩu hiện tại?</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <a
+                    href={`/forgot-password${user?.email ? `?email=${encodeURIComponent(user.email)}` : ''}`}
+                    className="font-semibold text-neon hover:underline"
+                  >
+                    Nhận mã đặt lại qua email
+                  </a>
+                  {isPartnerStaff && (
+                    <button
+                      type="button"
+                      onClick={askOwnerForReset}
+                      disabled={askingOwner}
+                      className="font-semibold text-neon hover:underline disabled:opacity-50"
+                    >
+                      {askingOwner ? 'Đang gửi…' : 'Nhờ chủ phòng gym cấp lại'}
+                    </button>
+                  )}
+                </div>
+              </div>
               <PasswordInput
                 label="Mật khẩu mới"
                 name="newPassword"

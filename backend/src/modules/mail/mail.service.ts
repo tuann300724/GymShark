@@ -14,6 +14,7 @@ import {
   membershipExpiringEmail,
   passwordResetCodeEmail,
   staffAccountInviteEmail,
+  staffPasswordResetEmail,
   paymentConfirmedEmail,
   welcomeEmail,
   packageChangeInvoiceEmail,
@@ -24,18 +25,21 @@ import {
   trainerApplicationEmail,
   trainerProfileReviewEmail,
   faceReminderEmail,
+  MAIL_LOGO_CID,
 } from "./email-templates";
+import { MAIL_LOGO_PNG_BASE64 } from "./mail-logo";
 
 export interface SendMailOptions {
   to: string;
   subject: string;
   html: string;
   text: string;
-  /** File đính kèm (hiện dùng cho hóa đơn PDF). */
+  /** File đính kèm (hóa đơn PDF; logo inline dùng thêm `cid`). */
   attachments?: Array<{
     filename: string;
     content: Buffer;
     contentType: string;
+    cid?: string;
   }>;
 }
 
@@ -108,7 +112,7 @@ export class MailService implements OnModuleInit {
         subject: options.subject,
         html: options.html,
         text: options.text,
-        attachments: options.attachments,
+        attachments: this.withLogo(options),
       });
       this.logger.log(`Đã gửi email "${options.subject}" tới ${options.to}`);
     } catch (e) {
@@ -126,6 +130,20 @@ export class MailService implements OnModuleInit {
    * thông báo sắp hết hạn, chào mừng, xác nhận buổi tập — email này fail không
    * được ảnh hưởng tới API đã trả kết quả thành công cho người dùng.
    */
+  /** Đính kèm logo inline (CID) khi email dùng khung có logo — Gmail chặn ảnh data URL trong thư */
+  private withLogo(options: SendMailOptions) {
+    const attachments = [...(options.attachments ?? [])];
+    if (options.html.includes(`cid:${MAIL_LOGO_CID}`)) {
+      attachments.push({
+        filename: "gymmaster-logo.png",
+        content: Buffer.from(MAIL_LOGO_PNG_BASE64, "base64"),
+        contentType: "image/png",
+        cid: MAIL_LOGO_CID,
+      });
+    }
+    return attachments;
+  }
+
   async sendSafe(options: SendMailOptions): Promise<boolean> {
     try {
       await this.send(options);
@@ -163,6 +181,16 @@ export class MailService implements OnModuleInit {
   }): Promise<void> {
     const mail = passwordResetCodeEmail(params);
     await this.send({ to: params.email, ...mail });
+  }
+
+  /** Mật khẩu tạm mới do chủ đối tác cấp lại — không ném lỗi (trả false nếu gửi thất bại) */
+  async sendStaffPasswordReset(params: {
+    email: string;
+    fullName: string;
+    temporaryPassword: string;
+    businessName: string;
+  }): Promise<boolean> {
+    return this.sendSafe({ to: params.email, ...staffPasswordResetEmail(params) });
   }
 
   async sendStaffAccountInvite(params: {

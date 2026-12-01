@@ -4,18 +4,33 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
-import { Search, UserCog, UserPlus, UserRound, UserRoundX, UserRoundCheck } from 'lucide-react';
+import {
+  Copy,
+  KeyRound,
+  Pencil,
+  Search,
+  UserCog,
+  UserPlus,
+  UserRound,
+  UserRoundX,
+  UserRoundCheck,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Dialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { CreateStaffAccountDialog } from '@/components/admin/create-staff-account-dialog';
+import {
+  CreateStaffAccountDialog,
+  type StaffAccountEditing,
+} from '@/components/admin/create-staff-account-dialog';
 import { useToast } from '@/components/ui/toast';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { usePartnerBranchScope } from '@/components/partner/branch-scope';
 import apiClient from '@/lib/axios';
 import { formatDate } from '@/lib/utils';
 
@@ -27,6 +42,9 @@ interface StaffAccount {
   role: 'STAFF' | 'PARTNER';
   status: string;
   createdAt: string;
+  branchId?: string | null;
+  jobTitle?: string | null;
+  branch?: { id: string; name: string } | null;
 }
 
 function getErrorMessage(error: unknown) {
@@ -49,6 +67,15 @@ function StaffAccountsPageContent() {
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<StaffAccountEditing | null>(null);
+  // Kết quả cấp lại mật khẩu — mật khẩu tạm chỉ hiện 1 lần trong hộp thoại
+  const [resetResult, setResetResult] = useState<{
+    fullName: string;
+    email: string;
+    temporaryPassword: string;
+    emailSent: boolean;
+  } | null>(null);
+  const branchScope = usePartnerBranchScope();
 
   // Đồng bộ khi điều hướng từ ô tìm kiếm nhanh ở header (?search=...)
   useEffect(() => {
@@ -83,6 +110,30 @@ function StaffAccountsPageContent() {
     onError: (error) => toast.error('Cập nhật trạng thái thất bại', getErrorMessage(error)),
   });
 
+  const resetMutation = useMutation({
+    mutationFn: async (account: StaffAccount) => {
+      const response = await apiClient.post<{ temporaryPassword: string; emailSent: boolean }>(
+        `/users/staff/${account.id}/reset-password`,
+      );
+      return { ...response.data, fullName: account.fullName, email: account.email };
+    },
+    onSuccess: (result) => setResetResult(result),
+    onError: (error) => toast.error('Không cấp lại được mật khẩu', getErrorMessage(error)),
+  });
+
+  const branchMutation = useMutation({
+    mutationFn: async ({ id, branchId }: { id: string; branchId: string | null }) => {
+      const response = await apiClient.patch(`/users/staff/${id}/branch`, { branchId });
+      return response.data;
+    },
+    onSuccess: () => {
+      toast.success('Đã cập nhật cơ sở làm việc');
+      queryClient.invalidateQueries({ queryKey: ['staff-accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['partner-branches'] });
+    },
+    onError: (error) => toast.error('Không đổi được cơ sở', getErrorMessage(error)),
+  });
+
   const staff = staffQuery.data ?? [];
   const filteredStaff = staff.filter(
     (account) => statusFilter === 'ALL' || account.status === statusFilter,
@@ -101,7 +152,9 @@ function StaffAccountsPageContent() {
             Tài khoản nhân viên
           </h1>
           <p className="mt-1 text-xs text-muted">
-            Tra cứu, lọc và khóa hoặc kích hoạt lại tài khoản nhân viên.
+            Tra cứu, lọc, gán cơ sở làm việc và khóa hoặc kích hoạt lại tài khoản nhân viên. Nhân
+            viên gắn cơ sở chỉ thao tác trong cơ sở đó; &quot;Quản lý chung&quot; làm được mọi cơ
+            sở.
           </p>
         </div>
         <Button variant="primary" onClick={() => setCreateOpen(true)}>
@@ -210,12 +263,13 @@ function StaffAccountsPageContent() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="border-b border-line bg-ink text-[11px] uppercase tracking-wider text-muted">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Nhân viên</th>
                   <th className="px-4 py-3 font-semibold">Email</th>
                   <th className="px-4 py-3 font-semibold">Điện thoại</th>
+                  {branchScope.enabled && <th className="px-4 py-3 font-semibold">Cơ sở</th>}
                   <th className="px-4 py-3 font-semibold">Ngày tạo</th>
                   <th className="px-4 py-3 font-semibold">Trạng thái</th>
                   <th className="px-4 py-3 text-right font-semibold">Thao tác</th>
@@ -227,16 +281,72 @@ function StaffAccountsPageContent() {
                   const nextStatus = isActive ? 'INACTIVE' : 'ACTIVE';
                   return (
                     <tr key={account.id} className="transition-colors hover:bg-line/20">
-                      <td className="px-4 py-3 font-semibold text-chalk">{account.fullName}</td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-chalk">{account.fullName}</p>
+                        <p className="text-[11px] text-muted">
+                          {account.jobTitle || 'Chưa có chức vụ'}
+                        </p>
+                      </td>
                       <td className="px-4 py-3 text-muted">{account.email}</td>
                       <td className="px-4 py-3 text-muted">{account.phone || '—'}</td>
+                      {branchScope.enabled && (
+                        <td className="px-4 py-3">
+                          <label className="sr-only" htmlFor={`staff-branch-${account.id}`}>
+                            Cơ sở làm việc của {account.fullName}
+                          </label>
+                          <select
+                            id={`staff-branch-${account.id}`}
+                            value={account.branchId ?? ''}
+                            disabled={branchMutation.isPending}
+                            onChange={(event) =>
+                              branchMutation.mutate({
+                                id: account.id,
+                                branchId: event.target.value || null,
+                              })
+                            }
+                            className="max-w-[180px] rounded-sm border border-line bg-ink px-2 py-1.5 text-xs text-chalk focus:border-neon/70 focus:outline-none [&>option]:bg-surface"
+                          >
+                            <option value="">Quản lý chung</option>
+                            {branchScope.branches.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-muted">{formatDate(account.createdAt)}</td>
                       <td className="px-4 py-3">
                         <Badge variant={isActive ? 'success' : 'outline'}>
                           {isActive ? 'Đang hoạt động' : 'Đã khóa'}
                         </Badge>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setEditing(account)}
+                          aria-label={`Sửa thông tin ${account.fullName}`}
+                        >
+                          <Pencil className="mr-1.5 size-4" />
+                          Sửa
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={resetMutation.isPending}
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: 'Cấp lại mật khẩu',
+                              description: `Tạo mật khẩu tạm mới cho ${account.fullName}? Mật khẩu cũ sẽ không dùng được nữa; nhân viên phải đổi mật khẩu ở lần đăng nhập tới.`,
+                            });
+                            if (ok) resetMutation.mutate(account);
+                          }}
+                          aria-label={`Cấp lại mật khẩu cho ${account.fullName}`}
+                        >
+                          <KeyRound className="mr-1.5 size-4" />
+                          Cấp lại mật khẩu
+                        </Button>
                         <Button
                           size="sm"
                           variant={isActive ? 'outline' : 'secondary'}
@@ -273,7 +383,56 @@ function StaffAccountsPageContent() {
         )}
       </Card>
 
+      <Dialog
+        open={Boolean(resetResult)}
+        onClose={() => setResetResult(null)}
+        title="Đã cấp lại mật khẩu"
+        description={resetResult ? `Tài khoản ${resetResult.fullName} (${resetResult.email})` : ''}
+      >
+        {resetResult && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-neon/40 bg-ink p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Mật khẩu tạm thời (chỉ hiện 1 lần)
+              </p>
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <span className="font-mono text-xl font-bold tracking-wider text-neon">
+                  {resetResult.temporaryPassword}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(resetResult.temporaryPassword);
+                    toast.success('Đã sao chép mật khẩu tạm');
+                  }}
+                >
+                  <Copy className="mr-1.5 size-4" />
+                  Sao chép
+                </Button>
+              </div>
+            </div>
+            <p className={resetResult.emailSent ? 'text-sm text-muted' : 'text-sm text-danger'}>
+              {resetResult.emailSent
+                ? 'Đã gửi mật khẩu tạm qua email của nhân viên. Bạn cũng có thể đưa trực tiếp mật khẩu trên.'
+                : 'Chưa gửi được email — hãy đưa trực tiếp mật khẩu tạm trên cho nhân viên.'}
+            </p>
+            <p className="text-xs text-muted">
+              Nhân viên đăng nhập bằng mật khẩu tạm và sẽ được yêu cầu đặt mật khẩu mới ngay.
+            </p>
+            <div className="flex justify-end">
+              <Button onClick={() => setResetResult(null)}>Xong</Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
       <CreateStaffAccountDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+      <CreateStaffAccountDialog
+        open={Boolean(editing)}
+        editing={editing}
+        onClose={() => setEditing(null)}
+      />
     </div>
   );
 }

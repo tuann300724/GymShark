@@ -7,6 +7,7 @@ import {
   resolveOwnerScope,
   type ScopeActor,
   resolvePartnerIdForUser,
+  branchFilter,
 } from "../../common/utils/partner-scope";
 import { RevenueReportQueryDto } from "./dto/revenue-report-query.dto";
 import { PAYOUT_BANK_SELECT, type PayoutBankFields } from "../../common/utils/payout-bank";
@@ -666,7 +667,10 @@ export class ReportsService {
     const toDate = to ? this.endOfDay(new Date(to)) : new Date();
     const fromDate = from ? this.startOfDay(new Date(from)) : this.daysAgo(30);
     const facilityId = await this.partnerFacilityId(actorRole, actorId);
-    const facilityFilter = facilityId ? { partnerId: facilityId } : {};
+    const reportBranchId = await branchFilter(this.prisma, facilityId);
+    const facilityFilter = facilityId
+      ? { partnerId: facilityId, ...(reportBranchId ? { branchId: reportBranchId } : {}) }
+      : {};
 
     const [checkIns, checkOuts] = await Promise.all([
       this.prisma.checkIn.findMany({
@@ -713,10 +717,12 @@ export class ReportsService {
     const start = this.startOfDay(day);
     const end = this.endOfDay(day);
     const facilityId = await this.partnerFacilityId(actorRole, actorId);
+    const hourlyBranchId = await branchFilter(this.prisma, facilityId);
 
     const rows = await this.prisma.checkIn.findMany({
       where: {
         ...(facilityId ? { partnerId: facilityId } : {}),
+        ...(hourlyBranchId ? { branchId: hourlyBranchId } : {}),
         checkInTime: { gte: start, lte: end },
       },
       select: { checkInTime: true },

@@ -40,6 +40,7 @@ export default function PartnerBranchesPage() {
       editing ? partnerApi.updateMyBranch(editing.id, form) : partnerApi.createMyBranch(form),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['partner-my-branches'] });
+      queryClient.invalidateQueries({ queryKey: ['partner-branch-scope'] });
       toast.success(editing ? 'Đã cập nhật cơ sở' : 'Đã thêm cơ sở');
       setOpen(false);
       setEditing(null);
@@ -53,6 +54,7 @@ export default function PartnerBranchesPage() {
     mutationFn: partnerApi.deleteMyBranch,
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['partner-my-branches'] });
+      queryClient.invalidateQueries({ queryKey: ['partner-branch-scope'] });
       toast.success(result.message || 'Đã xóa cơ sở');
     },
     onError: (error: any) =>
@@ -166,6 +168,23 @@ export default function PartnerBranchesPage() {
                     <span>{branch.phone || 'Chưa cập nhật số điện thoại'}</span>
                   </p>
                 </div>
+                {branch.stats && (
+                  <dl className="mt-4 grid grid-cols-4 gap-2 rounded-xl border border-line bg-ink p-3 text-center">
+                    {[
+                      { label: 'Nhân viên', value: branch.stats.staff },
+                      { label: 'PT', value: branch.stats.trainers },
+                      { label: 'Hội viên', value: branch.stats.members },
+                      { label: 'Lượt/tháng', value: branch.stats.checkInsThisMonth },
+                    ].map((item) => (
+                      <div key={item.label} className="min-w-0">
+                        <dt className="truncate text-[10px] uppercase tracking-wider text-muted">
+                          {item.label}
+                        </dt>
+                        <dd className="font-display text-xl font-bold text-chalk">{item.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 <div
                   className={`mt-5 flex justify-end gap-2 border-t border-line pt-4 ${isStaff ? 'hidden' : ''}`}
                 >

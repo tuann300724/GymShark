@@ -50,7 +50,7 @@ export default function BeverageStockPage() {
   });
   useEffect(() => {
     const role = getStoredUser()?.role;
-    setCanAdjust(role === 'ADMIN' || role === 'MANAGER');
+    setCanAdjust(role === 'ADMIN' || role === 'MANAGER' || role === 'PARTNER');
   }, []);
   const params = {
     category: category || undefined,

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Logo GymMaster — tạ ấm tia sét">
+  <rect width="200" height="200" rx="44" fill="#0B0D0F"/>
+  <path d="M70 92 V66 Q70 38 100 38 Q130 38 130 66 V92" fill="none" stroke="#B7FF00" stroke-width="15" stroke-linecap="round"/>
+  <path d="M60 162 A50 50 0 1 1 140 162 Z" fill="#B7FF00"/>
+  <path d="M108 86 L80 128 H98 L90 160 L122 112 H103 L114 86 Z" fill="#0B0D0F"/>
+</svg>

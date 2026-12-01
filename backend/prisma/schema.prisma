@@ -61,7 +61,11 @@ model Partner {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  branches PartnerBranch[]
+  branches       PartnerBranch[]
+  shiftTemplates ShiftTemplate[]
+  workShifts     WorkShift[]
+  /// Hội thoại nhắn tin với đội ngũ Gym Master (kênh CSKH dùng chung)
+  supportConversation SupportConversation?
   payments Payment[]
   checkIns CheckIn[]
   payouts  PartnerPayout[]
@@ -158,22 +162,33 @@ model PartnerBranch {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  staff    User[]    @relation("UserBranch")
+  trainers Trainer[] @relation("TrainerBranch")
+  members  Member[]  @relation("MemberHomeBranch")
+  rooms    Room[]    @relation("RoomBranch")
+  checkIns CheckIn[] @relation("CheckInBranch")
+  payments Payment[] @relation("PaymentBranch")
+  workShifts WorkShift[]
+
   @@index([partnerId, status])
 }
 
 model Room {
-  id             String   @id @default(uuid()) @db.NVarChar(100)
-  code           String?  @unique @db.NVarChar(400) // mã phòng duy nhất toàn hệ thống, VD: R-01
-  name           String   @db.NVarChar(400)
-  type           String   @default("GYM_AREA") @db.NVarChar(400)
-  capacity       Int      @default(20)
-  floor          String?  @db.NVarChar(400)
-  description    String?  @db.NVarChar(Max)
-  status         String   @default("AVAILABLE") @db.NVarChar(400)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id             String         @id @default(uuid()) @db.NVarChar(100)
+  code           String?        @unique @db.NVarChar(400) // mã phòng duy nhất toàn hệ thống, VD: R-01
+  name           String         @db.NVarChar(400)
+  type           String         @default("GYM_AREA") @db.NVarChar(400)
+  capacity       Int            @default(20)
+  floor          String?        @db.NVarChar(400)
+  description    String?        @db.NVarChar(Max)
+  status         String         @default("AVAILABLE") @db.NVarChar(400)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
   /// Phòng tập của phòng gym đối tác. NULL = phòng của hệ thống Gym Master.
-  ownerPartnerId String?  @db.NVarChar(100)
+  ownerPartnerId String?        @db.NVarChar(100)
+  /// Cơ sở của đối tác chứa phòng này (lịch tập/lớp học lấy cơ sở theo phòng)
+  branchId       String?        @db.NVarChar(100)
+  branch         PartnerBranch? @relation("RoomBranch", fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_Room_PartnerBranch")
 
   schedules TrainingSchedule[]
 
@@ -183,27 +198,33 @@ model Room {
 }
 
 model User {
-  id                 String   @id @default(uuid()) @db.NVarChar(100)
-  email              String   @unique @db.NVarChar(400)
-  passwordHash       String   @db.NVarChar(400)
-  fullName           String   @db.NVarChar(400)
+  id                 String         @id @default(uuid()) @db.NVarChar(100)
+  email              String         @unique @db.NVarChar(400)
+  passwordHash       String         @db.NVarChar(400)
+  fullName           String         @db.NVarChar(400)
   /// Số điện thoại là định danh liên hệ của hội viên — 1 số chỉ 1 tài khoản.
   /// NULL vẫn cho phép nhiều tài khoản (nhân viên không bắt buộc khai số).
-  phone              String?  @unique @db.NVarChar(400)
-  role               String   @default("MEMBER") @db.NVarChar(400)
-  status             String   @default("ACTIVE") @db.NVarChar(400)
-  avatarUrl          String?  @db.NVarChar(400)
+  phone              String?        @unique @db.NVarChar(400)
+  role               String         @default("MEMBER") @db.NVarChar(400)
+  status             String         @default("ACTIVE") @db.NVarChar(400)
+  avatarUrl          String?        @db.NVarChar(400)
   /// Kênh đăng nhập: LOCAL (email + mật khẩu) hoặc GOOGLE (OAuth 2.0).
   /// Tài khoản Google lần đầu được tạo với mật khẩu ngẫu nhiên (không dùng tới).
-  provider           String   @default("LOCAL") @db.NVarChar(400)
+  provider           String         @default("LOCAL") @db.NVarChar(400)
   /// Google `sub` — mã định danh bên Google, chỉ có với tài khoản OAuth.
-  providerId         String?  @unique @db.NVarChar(100)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  providerId         String?        @unique @db.NVarChar(100)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
   /// Nhân viên của phòng gym đối tác (role PARTNER) hoặc PT do đối tác tạo. NULL = tài khoản hệ thống.
-  ownerPartnerId     String?  @db.NVarChar(100)
+  ownerPartnerId     String?        @db.NVarChar(100)
   /// Tài khoản cấp bằng mật khẩu tạm (PT, đối tác) — bắt đổi mật khẩu ở lần đăng nhập đầu
-  mustChangePassword Boolean  @default(false)
+  mustChangePassword Boolean        @default(false)
+  /// Chức vụ nhân viên đối tác (Lễ tân, Quản lý cơ sở...) — hiển thị ở danh sách & lịch ca
+  jobTitle           String?        @db.NVarChar(100)
+  workShifts         WorkShift[]    @relation("WorkShiftStaff")
+  /// Nhân viên đối tác làm ở cơ sở nào. NULL = quản lý chung toàn doanh nghiệp.
+  branchId           String?        @db.NVarChar(100)
+  branch             PartnerBranch? @relation("UserBranch", fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_User_PartnerBranch")
 
   trainer                     Trainer?
   member                      Member?
@@ -227,44 +248,47 @@ model User {
 }
 
 model Trainer {
-  id                  String    @id @default(uuid()) @db.NVarChar(100)
-  userId              String    @unique @db.NVarChar(100)
-  user                User      @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  specialization      String    @db.NVarChar(400)
-  certification       String?   @db.NVarChar(400)
-  experienceYears     Int       @default(1)
-  bio                 String?   @db.NVarChar(Max)
-  gender              String?   @db.NVarChar(400)
+  id                  String         @id @default(uuid()) @db.NVarChar(100)
+  userId              String         @unique @db.NVarChar(100)
+  user                User           @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  specialization      String         @db.NVarChar(400)
+  certification       String?        @db.NVarChar(400)
+  experienceYears     Int            @default(1)
+  bio                 String?        @db.NVarChar(Max)
+  gender              String?        @db.NVarChar(400)
   dateOfBirth         DateTime?
-  rating              Float     @default(5.0)
-  hourlyRate          Decimal?  @db.Decimal(10, 2)
-  status              String    @default("ACTIVE") @db.NVarChar(400)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  rating              Float          @default(5.0)
+  hourlyRate          Decimal?       @db.Decimal(10, 2)
+  status              String         @default("ACTIVE") @db.NVarChar(400)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
   /// PT của phòng gym đối tác. NULL = PT của hệ thống Gym Master.
-  ownerPartnerId      String?   @db.NVarChar(100)
+  ownerPartnerId      String?        @db.NVarChar(100)
+  /// Cơ sở chính của PT đối tác
+  branchId            String?        @db.NVarChar(100)
+  branch              PartnerBranch? @relation("TrainerBranch", fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_Trainer_PartnerBranch")
   /// Nguồn tạo hồ sơ: ADMIN (quản trị tạo) hoặc SELF (tạo từ đơn PT tự do được duyệt).
-  source              String    @default("ADMIN") @db.NVarChar(20)
+  source              String         @default("ADMIN") @db.NVarChar(20)
   /// % chiết khấu GymMaster giữ lại trên mỗi buổi PT hội viên đặt qua hệ thống (admin chỉnh)
-  commissionRate      Decimal   @default(20) @db.Decimal(5, 2)
+  commissionRate      Decimal        @default(20) @db.Decimal(5, 2)
   /// Bản nháp chỉnh sửa hồ sơ công khai chờ admin duyệt (JSON các field đã đổi).
-  pendingProfile      String?   @db.NVarChar(Max)
+  pendingProfile      String?        @db.NVarChar(Max)
   /// NULL (chưa từng gửi) | PENDING | APPROVED | REJECTED
-  profileReviewStatus String?   @db.NVarChar(20)
+  profileReviewStatus String?        @db.NVarChar(20)
   profileSubmittedAt  DateTime?
   profileReviewedAt   DateTime?
-  profileRejectReason String?   @db.NVarChar(500)
+  profileRejectReason String?        @db.NVarChar(500)
   /// Khu vực / địa điểm dạy PT tự khai — hội viên xem để biết PT có gần mình không.
   /// Trang công khai chỉ trả toạ độ làm tròn (~1 km).
-  workAddress         String?   @db.NVarChar(500)
+  workAddress         String?        @db.NVarChar(500)
   workLatitude        Float?
   workLongitude       Float?
   /// Tài khoản nhận tiền buổi PT do PT tự khai (mã ngân hàng VietQR, STK, chủ TK, ảnh QR)
-  bankCode            String?   @db.NVarChar(20)
-  bankName            String?   @db.NVarChar(200)
-  bankAccountNumber   String?   @db.NVarChar(40)
-  bankAccountName     String?   @db.NVarChar(200)
-  bankQrImage         String?   @db.NVarChar(Max)
+  bankCode            String?        @db.NVarChar(20)
+  bankName            String?        @db.NVarChar(200)
+  bankAccountNumber   String?        @db.NVarChar(40)
+  bankAccountName     String?        @db.NVarChar(200)
+  bankQrImage         String?        @db.NVarChar(Max)
   bankUpdatedAt       DateTime?
 
   schedules      TrainingSchedule[]
@@ -362,6 +386,9 @@ model Member {
   referralRewardedAt       DateTime? // Chưa thưởng / đã thưởng khi người được giới thiệu kích hoạt gói đầu tiên
   /// Đối tác sở hữu hội viên (phòng gym tự quản lý). NULL = hội viên của hệ thống Gym Master.
   ownerPartnerId           String?                   @db.NVarChar(100)
+  /// Cơ sở hội viên đăng ký (vẫn tập được mọi cơ sở cùng doanh nghiệp)
+  homeBranchId             String?                   @db.NVarChar(100)
+  homeBranch               PartnerBranch?            @relation("MemberHomeBranch", fields: [homeBranchId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_Member_HomeBranch")
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
 
@@ -529,34 +556,37 @@ model MembershipChangeRequest {
 }
 
 model Payment {
-  id             String      @id @default(uuid()) @db.NVarChar(100)
-  code           String      @unique @db.NVarChar(400)
-  memberId       String      @db.NVarChar(100)
-  member         Member      @relation(fields: [memberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  membershipId   String?     @db.NVarChar(100)
-  membership     Membership? @relation(fields: [membershipId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  amount         Decimal     @db.Decimal(12, 2)
+  id             String         @id @default(uuid()) @db.NVarChar(100)
+  code           String         @unique @db.NVarChar(400)
+  memberId       String         @db.NVarChar(100)
+  member         Member         @relation(fields: [memberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  membershipId   String?        @db.NVarChar(100)
+  membership     Membership?    @relation(fields: [membershipId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  amount         Decimal        @db.Decimal(12, 2)
   // Tiền giảm thực tế tại thời điểm thanh toán (giữ nguyên lịch sử, không tính lại)
-  discountAmount Decimal?    @db.Decimal(12, 2)
-  currency       String      @default("VND") @db.NVarChar(400)
-  method         String      @default("CASH") @db.NVarChar(400)
-  status         String      @default("PENDING") @db.NVarChar(400)
+  discountAmount Decimal?       @db.Decimal(12, 2)
+  currency       String         @default("VND") @db.NVarChar(400)
+  method         String         @default("CASH") @db.NVarChar(400)
+  status         String         @default("PENDING") @db.NVarChar(400)
   // Mã giao dịch ngoài (chuyển khoản / cổng thanh toán) — unique nếu có giá trị
-  transactionRef String?     @unique @db.NVarChar(400)
-  notes          String?     @db.NVarChar(Max)
+  transactionRef String?        @unique @db.NVarChar(400)
+  notes          String?        @db.NVarChar(Max)
   // Xác nhận / hoàn tiền: ai đã duyệt, vào lúc nào
-  confirmedById  String?     @db.NVarChar(100)
-  confirmedBy    User?       @relation("PaymentConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  confirmedById  String?        @db.NVarChar(100)
+  confirmedBy    User?          @relation("PaymentConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
   confirmedAt    DateTime?
   // Đối tác được gán doanh thu (admin gán thủ công) — NULL = doanh thu hệ thống chung
-  partnerId      String?     @db.NVarChar(100)
-  partner        Partner?    @relation(fields: [partnerId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_Payment_Partner")
+  partnerId      String?        @db.NVarChar(100)
+  partner        Partner?       @relation(fields: [partnerId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_Payment_Partner")
+  // Thu tiền tại quầy cơ sở nào của đối tác
+  branchId       String?        @db.NVarChar(100)
+  branch         PartnerBranch? @relation("PaymentBranch", fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_Payment_PartnerBranch")
   paidAt         DateTime?
   // Hoàn tiền: số tiền hoàn thực tế (có thể < amount) + phương thức trả lại tiền
-  refundAmount   Decimal?    @db.Decimal(12, 2)
-  refundMethod   String?     @db.NVarChar(400)
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  refundAmount   Decimal?       @db.Decimal(12, 2)
+  refundMethod   String?        @db.NVarChar(400)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   invoice Invoice?
 
@@ -609,6 +639,9 @@ model CheckIn {
   // Ghi nhận lượt tập thực hiện tại phòng gym của đối tác (NULL = check-in hệ thống chung)
   partnerId        String?        @db.NVarChar(100)
   partner          Partner?       @relation(fields: [partnerId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_CheckIn_Partner")
+  // Lượt tập ghi nhận tại cơ sở nào của đối tác
+  branchId         String?        @db.NVarChar(100)
+  branch           PartnerBranch? @relation("CheckInBranch", fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_CheckIn_PartnerBranch")
   // Snapshot giá 1 lượt tập & tỷ lệ hoa hồng tại thời điểm check-in
   unitPrice        Decimal?       @db.Decimal(12, 2)
   commissionRate   Decimal?       @db.Decimal(5, 4)
@@ -1289,8 +1322,11 @@ model SocialPostReport {
 /// Kênh chăm sóc khách hàng: mỗi hội viên có đúng 1 hội thoại với đội ngũ Gym Master (admin/quản lý/nhân viên)
 model SupportConversation {
   id                 String    @id @default(uuid()) @db.NVarChar(100)
-  memberId           String    @unique @db.NVarChar(100)
-  member             Member    @relation(fields: [memberId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// Hội thoại thuộc ĐÚNG 1 bên: hội viên (memberId) HOẶC đối tác (partnerId) — CHECK trong SQL
+  memberId           String?   @unique @db.NVarChar(100)
+  member             Member?   @relation(fields: [memberId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  partnerId          String?   @unique @db.NVarChar(100)
+  partner            Partner?  @relation(fields: [partnerId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FK_SupportConversation_Partner")
   /// OPEN = đang xử lý | RESOLVED = đã giải quyết (tin nhắn mới của hội viên tự mở lại)
   status             String    @default("OPEN") @db.NVarChar(40)
   lastMessageAt      DateTime?
@@ -1323,4 +1359,53 @@ model SupportMessage {
 
   @@index([conversationId, createdAt])
   @@index([senderId])
+}
+
+
+// -------------------------------------------------------------
+// CA LÀM NHÂN VIÊN ĐỐI TÁC — mẫu ca + phân ca + vào/ra ca theo cơ sở.
+// SQL: prisma/sqlserver-add-partner-work-shifts.sql (không dùng db push).
+// -------------------------------------------------------------
+
+/// Mẫu ca của doanh nghiệp (vd Ca sáng 06:00–14:00). endTime < startTime = ca qua đêm.
+model ShiftTemplate {
+  id        String      @id @default(uuid()) @db.NVarChar(100)
+  partnerId String      @db.NVarChar(100)
+  partner   Partner     @relation(fields: [partnerId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FK_ShiftTemplate_Partner")
+  name      String      @db.NVarChar(100)
+  startTime String      @db.NVarChar(5)
+  endTime   String      @db.NVarChar(5)
+  isActive  Boolean     @default(true)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  shifts    WorkShift[]
+
+  @@index([partnerId])
+}
+
+/// 1 ca đã phân cho 1 nhân viên: SCHEDULED → IN_PROGRESS (vào ca) → COMPLETED (ra ca) | CANCELLED
+model WorkShift {
+  id          String         @id @default(uuid()) @db.NVarChar(100)
+  partnerId   String         @db.NVarChar(100)
+  partner     Partner        @relation(fields: [partnerId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_WorkShift_Partner")
+  branchId    String?        @db.NVarChar(100)
+  branch      PartnerBranch? @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_WorkShift_PartnerBranch")
+  staffId     String         @db.NVarChar(100)
+  staff       User           @relation("WorkShiftStaff", fields: [staffId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_WorkShift_Staff")
+  templateId  String?        @db.NVarChar(100)
+  template    ShiftTemplate? @relation(fields: [templateId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_WorkShift_Template")
+  title       String         @db.NVarChar(100)
+  startAt     DateTime
+  endAt       DateTime
+  status      String         @default("SCHEDULED") @db.NVarChar(20)
+  clockInAt   DateTime?
+  clockOutAt  DateTime?
+  note        String?        @db.NVarChar(500)
+  createdById String?        @db.NVarChar(100)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([partnerId, startAt], map: "IX_WorkShift_partner_startAt")
+  @@index([staffId, startAt], map: "IX_WorkShift_staff_startAt")
+  @@index([branchId, startAt], map: "IX_WorkShift_branch_startAt")
 }

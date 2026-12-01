@@ -22,6 +22,10 @@ import { formatCurrency, formatDateTime } from '@/lib/utils';
 import { paymentApi } from '@/services/payment.service';
 import type { BankInfo } from '@/services/types';
 import { Minus, Plus, Printer, Copy, Search, ShoppingCart, UserRound, X } from 'lucide-react';
+import {
+  buildBeverageReceiptHtml,
+  printBeverageReceipt,
+} from '@/components/beverages/beverage-receipt';
 
 interface Member {
   id: string;
@@ -645,70 +649,17 @@ export default function BeveragePosPage() {
       >
         {receipt && (
           <div className="space-y-4">
-            <div id="beverage-print" className="space-y-4 rounded-xl border border-line p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="meta-label">GymMaster · Hóa đơn</p>
-                  <h2 className="mt-1 font-display text-2xl font-bold text-chalk">
-                    {receipt.code || receipt.saleCode}
-                  </h2>
-                </div>
-                <Badge variant="success">Đã thanh toán</Badge>
-              </div>
-              <div className="grid gap-2 text-sm sm:grid-cols-2">
-                <p className="text-muted">
-                  Hội viên: <b className="text-chalk">{receipt.memberName}</b>
-                </p>
-                <p className="text-muted">
-                  Mã hội viên: <b className="text-chalk">{receipt.memberCode}</b>
-                </p>
-                <p className="text-muted">
-                  Nhân viên: <b className="text-chalk">{receipt.staffName}</b>
-                </p>
-                <p className="text-muted">
-                  Thanh toán:{' '}
-                  <b className="text-chalk">
-                    {receipt.paymentMethod === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản'}
-                  </b>
-                </p>
-                <p className="text-muted sm:col-span-2">
-                  Thời gian: <b className="text-chalk">{formatDateTime(receipt.saleDate)}</b>
-                </p>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[420px] text-sm">
-                  <thead className="border-y border-line text-left text-xs text-muted">
-                    <tr>
-                      <th className="py-2">Sản phẩm</th>
-                      <th className="py-2">SL</th>
-                      <th className="py-2">Đơn giá</th>
-                      <th className="py-2 text-right">Thành tiền</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {receipt.items.map((item) => (
-                      <tr key={item.productId}>
-                        <td className="py-2 text-chalk">{item.productName}</td>
-                        <td className="py-2 text-chalk">{item.quantity}</td>
-                        <td className="py-2 text-chalk">{formatCurrency(item.unitPrice)}</td>
-                        <td className="py-2 text-right text-chalk">
-                          {formatCurrency(item.lineTotal)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="space-y-1 border-t border-line pt-3 text-right text-sm">
-                <p className="text-muted">Tạm tính: {formatCurrency(receipt.subtotal)}</p>
-                <p className="text-muted">Giảm giá: {formatCurrency(receipt.discountAmount)}</p>
-                <p className="font-bold text-neon">
-                  Thành tiền: {formatCurrency(receipt.totalAmount)}
-                </p>
-              </div>
-            </div>
+            {/* Xem trước đúng bản sẽ in (cùng một mẫu HTML) */}
+            <iframe
+              title={`Hoá đơn ${receipt.code || receipt.saleCode}`}
+              srcDoc={buildBeverageReceiptHtml(
+                receipt,
+                typeof window === 'undefined' ? '' : window.location.origin,
+              )}
+              className="h-[min(70vh,720px)] w-full rounded-xl border border-line bg-white"
+            />
             <div className="flex justify-end">
-              <Button onClick={() => window.print()}>
+              <Button onClick={() => printBeverageReceipt(receipt)}>
                 <Printer className="size-4" />
                 In hóa đơn
               </Button>
@@ -716,29 +667,6 @@ export default function BeveragePosPage() {
           </div>
         )}
       </Dialog>
-      <style jsx global>{`
-        @media print {
-          body * {
-            visibility: hidden !important;
-          }
-          #beverage-print,
-          #beverage-print * {
-            visibility: visible !important;
-          }
-          #beverage-print {
-            position: absolute !important;
-            inset: 0 auto auto 0;
-            width: 100%;
-            color: #111 !important;
-            background: #fff !important;
-            border: 0 !important;
-          }
-          #beverage-print * {
-            color: #111 !important;
-            border-color: #ddd !important;
-          }
-        }
-      `}</style>
     </div>
   );
 }

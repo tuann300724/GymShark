@@ -67,4 +67,10 @@ export class CreateMemberDto {
   @IsString()
   @MaxLength(255)
   emergencyContact?: string;
+
+  @ApiPropertyOptional({ description: 'Cơ sở hội viên đăng ký (chỉ đối tác). Rỗng = chưa gán' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  homeBranchId?: string | null;
 }
