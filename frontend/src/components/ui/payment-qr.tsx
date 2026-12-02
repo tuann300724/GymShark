@@ -7,8 +7,9 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/toast';
 import { paymentApi } from '@/services/payment.service';
+import { usePayosPaymentLink } from '@/services/payos.service';
 
-/** Chu kỳ tự kiểm tra giao dịch (CASSO đối soát qua Google Sheet) */
+/** Chu kỳ tự kiểm tra giao dịch (payOS hoặc CASSO tuỳ đơn vị nhận tiền) */
 const AUTO_CHECK_MS = 5_000;
 /** Ngừng tự kiểm tra sau 15 phút để không gọi mãi khi người dùng bỏ quên tab */
 const AUTO_CHECK_MAX_MS = 15 * 60_000;
@@ -26,13 +27,21 @@ interface Props {
 
 export function PaymentQrBlock({
   paymentId,
-  amount,
-  content,
-  bankName = 'MB Bank',
-  accountName = 'GYM SHARK',
-  accountNumber = '0799951104',
+  amount: legacyAmount,
+  content: legacyContent,
+  bankName: legacyBankName = 'MB Bank',
+  accountName: legacyAccountName = 'GYM SHARK',
+  accountNumber: legacyAccountNumber = '0799951104',
   onPaid,
 }: Props) {
+  // Đơn vị nhận tiền đã kết nối payOS → dùng QR payOS (tự xác nhận); chưa thì QR chuyển khoản cũ
+  const { link: payos, loading: payosLoading } = usePayosPaymentLink(paymentId);
+  const amount = payos?.amount ?? legacyAmount;
+  const content = payos?.description ?? legacyContent;
+  const bankName = payos ? 'payOS · tự xác nhận' : legacyBankName;
+  const accountName = payos?.accountName ?? legacyAccountName;
+  const accountNumber = payos?.accountNumber ?? legacyAccountNumber;
+  const bankId = payos?.bin ?? 'MB';
   const toast = useToast();
   const queryClient = useQueryClient();
   const [auto, setAuto] = useState(true);
@@ -44,7 +53,7 @@ export function PaymentQrBlock({
   const doneRef = useRef(false);
 
   const qrParams = `amount=${Math.round(amount)}&addInfo=${encodeURIComponent(content)}&accountName=${encodeURIComponent(accountName)}`;
-  const qrBase = `https://img.vietqr.io/image/MB-${accountNumber}-compact2`;
+  const qrBase = `https://img.vietqr.io/image/${bankId}-${accountNumber}-compact2`;
   const qrSvg = `${qrBase}.svg?${qrParams}`;
   const qrPng = `${qrBase}.png?${qrParams}`;
 
@@ -110,7 +119,7 @@ export function PaymentQrBlock({
       const fileName = `QR-thanh-toan-${content.split(' ').pop() || paymentId}`;
       const res = await fetch(
         `/qr-download?${new URLSearchParams({
-          bank: 'MB',
+          bank: bankId,
           account: accountNumber,
           amount: String(Math.round(amount)),
           addInfo: content,
@@ -140,6 +149,14 @@ export function PaymentQrBlock({
     toast.success('Đã sao chép nội dung');
   };
 
+  if (payosLoading) {
+    return (
+      <div className="rounded-xl border border-line bg-ink p-4 text-xs text-muted">
+        Đang tạo mã QR thanh toán...
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3 rounded-xl border border-line bg-ink p-4">
       <div className="flex items-center gap-2 text-sm font-bold text-chalk">
@@ -147,6 +164,25 @@ export function PaymentQrBlock({
         Quét QR chuyển khoản
         <span className="ml-auto text-xs font-normal text-muted">{bankName}</span>
       </div>
+      {payos && (
+        <p className="rounded-lg border border-neon/30 bg-neon/5 px-3 py-2 text-[11px] text-muted">
+          Thanh toán qua <b className="text-chalk">payOS</b>: chuyển đúng số tiền và nội dung, hệ
+          thống tự xác nhận ngay khi tiền vào tài khoản.
+          {payos.checkoutUrl && (
+            <>
+              {' '}
+              <a
+                href={payos.checkoutUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-neon hover:underline"
+              >
+                Mở trang thanh toán payOS
+              </a>
+            </>
+          )}
+        </p>
+      )}
 
       <div className="flex items-center gap-4 sm:gap-6">
         <button

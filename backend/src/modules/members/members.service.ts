@@ -14,6 +14,10 @@ import {
   UserStatus,
 } from "../../common/constants/db-enums";
 import { uniqueReferralCode } from "../../common/utils/referral-code";
+import {
+  quotePackageChange,
+  shiftUpcomingMemberships,
+} from "../../common/utils/package-change";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   assertBranchInScope,
@@ -904,28 +908,14 @@ export class MembersService {
       throw new BadRequestException("Thời hạn gói tập không hợp lệ");
     }
     const dayMs = 86400000;
-    const totalDays = Math.max(
-      1,
-      Math.ceil(
-        (current.endDate.getTime() - current.startDate.getTime()) / dayMs,
-      ),
-    );
-    const remainingDays = Math.max(
-      0,
-      Math.min(
-        totalDays,
-        Math.ceil((current.endDate.getTime() - now.getTime()) / dayMs),
-      ),
-    );
-    const currentValue = Number(current.finalAmount ?? current.price);
-    const creditAmount =
-      Math.round(((currentValue * remainingDays) / totalDays) * 100) / 100;
+    // Cùng công thức với hội viên tự đổi gói (gói lượt tính theo lượt, gói ngày theo ngày)
+    const quote = await quotePackageChange(this.prisma, current, pkg.price, now);
+    const remainingDays = quote.remaining;
+    const creditAmount = quote.creditAmount;
     const packagePrice = Number(pkg.price);
     const discountAmount = Math.min(packagePrice, creditAmount);
-    const priceToPay =
-      Math.round(Math.max(0, packagePrice - creditAmount) * 100) / 100;
-    const refundAmount =
-      Math.round(Math.max(0, creditAmount - packagePrice) * 100) / 100;
+    const priceToPay = quote.amountToPay;
+    const refundAmount = quote.refundAmount;
     const paymentCode = await this.genPaymentCode();
     const startDate = now;
     const endDate = new Date(startDate.getTime() + pkg.durationDays * dayMs);
@@ -1011,6 +1001,7 @@ export class MembersService {
         });
 
         if (!payment) {
+          await shiftUpcomingMemberships(tx, memberId, newMembership.id, endDate);
           await tx.notification.create({
             data: {
               memberId,

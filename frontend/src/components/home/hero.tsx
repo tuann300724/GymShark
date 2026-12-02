@@ -36,6 +36,27 @@ const FEATURES = [
   },
 ];
 
+/**
+ * Thành phố của cơ sở để gom nhãn trên bản đồ:
+ * "…, Thành phố Biên Hòa, Tỉnh Đồng Nai" → "Biên Hòa" (tỉnh → lấy thành phố thuộc tỉnh);
+ * "…, Quận 1, Thành phố Hồ Chí Minh" → "TP. Hồ Chí Minh" (thành phố trực thuộc TW).
+ */
+function cityOf(address?: string | null): string | null {
+  const parts = (address ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s && !/^\d+$/.test(s) && !/^việt nam$/i.test(s));
+  const last = parts[parts.length - 1];
+  if (!last) return null;
+  const strip = (s: string) => s.replace(/^(thành phố|tp\.?|thị xã|tỉnh)\s+/i, '').trim();
+  if (/^tỉnh\s+/i.test(last)) {
+    const prev = parts[parts.length - 2];
+    return prev && /^(thành phố|tp\.?|thị xã)\s+/i.test(prev) ? strip(prev) : strip(last);
+  }
+  const city = strip(last);
+  return city === 'Hồ Chí Minh' ? 'TP. Hồ Chí Minh' : city;
+}
+
 export function Hero() {
   const sectionRef = useRef<HTMLElement>(null);
   const { data: homeStats } = useQuery({
@@ -57,13 +78,7 @@ export function Hero() {
       name: b.name,
       latitude: b.latitude!,
       longitude: b.longitude!,
-      // "…, Phường X, Thành phố Biên Hòa, Tỉnh Đồng Nai" → "Biên Hòa"
-      area:
-        (b.address ?? '')
-          .split(',')
-          .slice(-2, -1)[0]
-          ?.trim()
-          .replace(/^(thành phố|tp\.?|quận|huyện|thị xã)\s+/i, '') || null,
+      area: cityOf(b.address),
     }));
 
   // Ánh sáng mờ bám theo chuột (CSS variables, không re-render)
@@ -162,7 +177,10 @@ export function Hero() {
           </div>
 
           {/* Thẻ nổi: số cơ sở */}
-          <div className="absolute -bottom-4 left-4 flex items-center gap-3 rounded-xl border border-line bg-surface/95 px-4 py-3 shadow-2xl backdrop-blur-sm lg:-left-6">
+          <div
+            data-map-avoid
+            className="absolute -bottom-4 left-4 flex items-center gap-3 rounded-xl border border-line bg-surface/95 px-4 py-3 shadow-2xl backdrop-blur-sm lg:-left-6"
+          >
             <span className="flex size-10 items-center justify-center rounded-sm border border-neon/25 bg-neon/10 text-neon">
               <Building2 size={18} />
             </span>
@@ -182,7 +200,10 @@ export function Hero() {
             </span>
           </div>
           {(homeStats?.totalCheckIns ?? 0) > 0 && (
-            <div className="absolute right-4 top-4 hidden items-center gap-2 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-[11px] font-semibold text-chalk backdrop-blur-sm sm:flex">
+            <div
+              data-map-avoid
+              className="absolute right-4 top-4 hidden items-center gap-2 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-[11px] font-semibold text-chalk backdrop-blur-sm sm:flex"
+            >
               <Users className="size-3.5 text-neon" />
               <CountUp value={homeStats?.totalCheckIns ?? 0} /> lượt check-in
             </div>

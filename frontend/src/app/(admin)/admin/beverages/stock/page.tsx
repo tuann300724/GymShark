@@ -15,6 +15,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { useToast } from '@/components/ui/toast';
 import { formatDateTime } from '@/lib/utils';
+import { PRODUCT_GROUPS, type ProductGroup } from '@/lib/product-groups';
 import { Boxes, ClipboardList, SlidersHorizontal } from 'lucide-react';
 
 function message(error: unknown) {
@@ -36,6 +37,7 @@ export default function BeverageStockPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [category, setCategory] = useState('');
+  const [productGroup, setProductGroup] = useState<ProductGroup | ''>('');
   const [search, setSearch] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -54,6 +56,7 @@ export default function BeverageStockPage() {
   }, []);
   const params = {
     category: category || undefined,
+    productGroup: productGroup || undefined,
     search: search || undefined,
     from: from || undefined,
     to: to || undefined,
@@ -117,7 +120,7 @@ export default function BeverageStockPage() {
         <div>
           <p className="meta-label">Quản lý kho</p>
           <h1 className="mt-1 font-display text-3xl font-bold uppercase text-chalk">
-            Tồn kho nước uống
+            Tồn kho quầy hàng
           </h1>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -145,6 +148,15 @@ export default function BeverageStockPage() {
       </div>
       <Card>
         <CardContent className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Select
+            label="Nhóm hàng"
+            value={productGroup}
+            onChange={(e) => setProductGroup(e.target.value as ProductGroup | '')}
+            options={[
+              { value: '', label: 'Tất cả nhóm hàng' },
+              ...PRODUCT_GROUPS.map((g) => ({ value: g.value, label: g.label })),
+            ]}
+          />
           <Select
             label="Danh mục"
             value={category}

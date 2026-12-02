@@ -21,6 +21,7 @@ import { useToast } from '@/components/ui/toast';
 import { formatDate, formatTime, formatDuration, formatDateTime } from '@/lib/utils';
 import { getStoredUser, isPartnerRole } from '@/lib/auth';
 import { BranchLabel, usePartnerBranchScope } from '@/components/partner/branch-scope';
+import { ShiftRequiredNotice, useShiftGate } from '@/components/shifts/shift-clock';
 import {
   Users,
   QrCode,
@@ -74,6 +75,8 @@ export default function AdminCheckinsPage() {
   const today = todayKey();
   // Đối tác: check-in tay tìm hội viên có gói còn hiệu lực
   const isPartner = isPartnerRole(getStoredUser()?.role);
+  // Nhân viên phòng gym đối tác phải vào ca mới check-in / check-out được
+  const shiftGate = useShiftGate();
 
   // ------------------ Stats ------------------
   const { data: daily } = useQuery({
@@ -277,13 +280,16 @@ export default function AdminCheckinsPage() {
 
   return (
     <div className="space-y-6">
-      <Link
-        href="/kiosk"
-        target="_blank"
-        className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[var(--neon)] text-[var(--ink)] font-bold shadow-lg hover:brightness-110 transition mb-2"
-      >
-        <ScanFace className="size-5" /> Quét mặt check-in / check-out
-      </Link>
+      <ShiftRequiredNotice gate={shiftGate} />
+      {!shiftGate.blocked && (
+        <Link
+          href="/kiosk"
+          target="_blank"
+          className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[var(--neon)] text-[var(--ink)] font-bold shadow-lg hover:brightness-110 transition mb-2"
+        >
+          <ScanFace className="size-5" /> Quét mặt check-in / check-out
+        </Link>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold uppercase tracking-tight text-chalk sm:text-3xl">
@@ -294,10 +300,20 @@ export default function AdminCheckinsPage() {
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Button variant="outline" size="sm" onClick={() => setFaceScanOpen(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={shiftGate.blocked}
+            onClick={() => setFaceScanOpen(true)}
+          >
             <ScanFace className="size-4 mr-1.5" /> Quét khuôn mặt
           </Button>
-          <Button variant="primary" size="sm" onClick={() => setDialogOpen(true)}>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={shiftGate.blocked}
+            onClick={() => setDialogOpen(true)}
+          >
             <UserPlus className="size-4 mr-1.5" /> Check-in cho hội viên
           </Button>
         </div>
@@ -404,6 +420,7 @@ export default function AdminCheckinsPage() {
                         isLoading={
                           checkoutMutation.isPending && checkoutMutation.variables === c.id
                         }
+                        disabled={shiftGate.blocked}
                         onClick={() => checkoutMutation.mutate(c.id)}
                       >
                         <LogOut className="size-3.5 mr-1" /> Check-out

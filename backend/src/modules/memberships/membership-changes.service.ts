@@ -20,6 +20,12 @@ import { ProposeMembershipRefundDto } from "./dto/propose-membership-refund.dto"
 import { ReconcileMembershipPtDto } from "./dto/reconcile-membership-pt.dto";
 import { RecordMembershipRefundDto } from "./dto/record-membership-refund.dto";
 import { RejectMembershipChangeDto } from "./dto/reject-membership-change.dto";
+import { PackageChangeRequestDto } from "./dto/package-change.dto";
+import {
+  nextPaymentCode,
+  quotePackageChange,
+  shiftUpcomingMemberships,
+} from "../../common/utils/package-change";
 
 const ACTIVE_REQUEST_STATUSES = [
   MembershipChangeStatus.REQUESTED,
@@ -56,19 +62,435 @@ export class MembershipChangesService {
       orderBy: { createdAt: "desc" },
       take: 100,
     });
-    return requests.map((request) => ({
+    return (await this.attachTargetPackages(requests)).map((request) => ({
       ...request,
       isRequester: request.memberId === member.id,
     }));
   }
 
   async findAll() {
-    return this.prisma.membershipChangeRequest.findMany({
+    const requests = await this.prisma.membershipChangeRequest.findMany({
       where: { status: { in: ACTIVE_REQUEST_STATUSES } },
       include: this.requestInclude(),
       orderBy: { createdAt: "asc" },
       take: 200,
     });
+    return this.attachTargetPackages(requests);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hội viên tự nâng / hạ gói
+  // ---------------------------------------------------------------------------
+
+  /** Báo giá đổi gói: giá trị còn lại của gói hiện tại so với giá gói mới. */
+  async quotePackageChange(userId: string, packageId: string) {
+    const { current, pkg } = await this.loadPackageChangeContext(userId, packageId);
+    const quote = await quotePackageChange(this.prisma, current, pkg.price);
+    return {
+      current: {
+        id: current.id,
+        packageName: current.package.name,
+        packageType: current.package.type,
+        startDate: current.startDate,
+        endDate: current.endDate,
+      },
+      target: {
+        id: pkg.id,
+        name: pkg.name,
+        type: pkg.type,
+        durationDays: pkg.durationDays,
+        visitLimit: pkg.visitLimit,
+        price: Number(pkg.price),
+      },
+      ...quote,
+    };
+  }
+
+  /**
+   * Hội viên gửi yêu cầu đổi gói:
+   * - Chênh lệch dương (nâng gói): tạo hoá đơn chuyển khoản phần bù; thanh toán xong
+   *   gói mới kích hoạt ngay, gói cũ kết thúc (payments.confirm xử lý [PACKAGE_CHANGE]).
+   * - Chênh lệch âm/bằng 0 (hạ gói): tạo phiếu gửi admin kèm tài khoản ngân hàng để
+   *   admin duyệt đổi gói rồi chuyển hoàn phần chênh lệch.
+   */
+  async requestPackageChange(userId: string, dto: PackageChangeRequestDto) {
+    const { member, current, pkg } = await this.loadPackageChangeContext(
+      userId,
+      dto.packageId,
+    );
+    // Báo lỗi "đang có hoá đơn/phiếu chờ" trước mọi kiểm tra khác (kiểm tra lại trong transaction)
+    await this.assertNoPendingChange(this.prisma, member.id, current.id);
+    const quote = await quotePackageChange(this.prisma, current, pkg.price);
+    const reason = dto.reason?.trim() || null;
+
+    if (quote.amountToPay > 0) {
+      const code = await nextPaymentCode(this.prisma);
+      const now = new Date();
+      const result = await this.prisma.$transaction(
+        async (tx) => {
+          await this.assertNoPendingChange(tx, member.id, current.id);
+          const membership = await tx.membership.create({
+            data: {
+              memberId: member.id,
+              packageId: pkg.id,
+              status: "PENDING",
+              startDate: now,
+              endDate: new Date(now.getTime() + pkg.durationDays * DAY_MS),
+              price: pkg.price,
+              discountAmount: 0,
+              finalAmount: pkg.price,
+              ptSessionsIncluded: pkg.sessions,
+              ptSessionValue: pkg.ptSessionValue,
+              dailyVisitLimit: pkg.dailyVisitLimit,
+            },
+          });
+          const payment = await tx.payment.create({
+            data: {
+              code,
+              memberId: member.id,
+              membershipId: membership.id,
+              amount: quote.amountToPay,
+              method: "BANK_TRANSFER",
+              status: PaymentStatus.PENDING,
+              notes: `[PACKAGE_CHANGE:${current.id}] Hội viên nâng gói ${current.package.name} → ${pkg.name}; giá trị còn lại ${quote.creditAmount.toLocaleString("vi-VN")}đ, trả thêm ${quote.amountToPay.toLocaleString("vi-VN")}đ${reason ? `; lý do: ${reason}` : ""}`,
+            },
+          });
+          await tx.invoice.create({
+            data: {
+              invoiceNumber: code,
+              memberId: member.id,
+              membershipId: membership.id,
+              paymentId: payment.id,
+              subtotal: pkg.price,
+              discount: Math.min(quote.newPackagePrice, quote.creditAmount),
+              total: quote.amountToPay,
+              status: "ISSUED",
+              issuedAt: now,
+              dueDate: new Date(now.getTime() + 3 * DAY_MS),
+            },
+          });
+          return { membership, payment };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+
+      await this.auditService.log({
+        userId,
+        action: "MEMBERSHIP_CHANGE",
+        entity: "Membership",
+        entityId: result.membership.id,
+        metadata: {
+          by: "MEMBER",
+          oldMembershipId: current.id,
+          oldPackageId: current.packageId,
+          newPackageId: pkg.id,
+          ...quote,
+          paymentCode: code,
+        },
+      });
+      await this.notificationsService.notifyAdmins(
+        {
+          type: "PAYMENT",
+          title: "Hội viên yêu cầu nâng gói",
+          content: `${member.fullName} nâng gói ${current.package.name} → ${pkg.name}, cần thanh toán thêm ${quote.amountToPay.toLocaleString("vi-VN")}đ (hoá đơn ${code}).`,
+          link: `/admin/payments/${result.payment.id}`,
+          referenceType: "PAYMENT",
+          referenceId: result.payment.id,
+          aboutMemberId: member.id,
+        },
+        userId,
+      );
+      return {
+        kind: "UPGRADE" as const,
+        message: `Đã tạo hoá đơn ${code}: thanh toán thêm ${quote.amountToPay.toLocaleString("vi-VN")}đ để kích hoạt gói ${pkg.name}.`,
+        quote,
+        payment: {
+          id: result.payment.id,
+          code,
+          amount: quote.amountToPay,
+          method: "BANK_TRANSFER",
+        },
+      };
+    }
+
+    // ---- Hạ gói: phiếu gửi admin ----
+    const bankName = dto.bankName?.trim() || null;
+    const bankAccountNumber = dto.bankAccountNumber?.trim() || null;
+    const bankAccountName = dto.bankAccountName?.trim().toUpperCase() || null;
+    if (quote.refundAmount > 0 && (!bankName || !bankAccountNumber || !bankAccountName)) {
+      throw new BadRequestException(
+        "Vui lòng nhập ngân hàng, số tài khoản và tên chủ tài khoản để nhận tiền hoàn",
+      );
+    }
+    const request = await this.prisma.$transaction(
+      async (tx) => {
+        await this.assertNoPendingChange(tx, member.id, current.id);
+        return tx.membershipChangeRequest.create({
+          data: {
+            membershipId: current.id,
+            memberId: member.id,
+            type: MembershipChangeType.PACKAGE_DOWNGRADE,
+            status: MembershipChangeStatus.PENDING_MANAGER_APPROVAL,
+            reason,
+            targetPackageId: pkg.id,
+            targetPackagePrice: new Prisma.Decimal(quote.newPackagePrice),
+            creditAmount: new Prisma.Decimal(quote.creditAmount),
+            proposedRefundAmount: new Prisma.Decimal(quote.refundAmount),
+            proposedRefundReason: `Đã dùng ${quote.used}/${quote.total} ${quote.basis === "VISITS" ? "lượt" : "ngày"} → giá trị còn lại ${quote.creditAmount.toLocaleString("vi-VN")}đ − giá gói ${pkg.name} ${quote.newPackagePrice.toLocaleString("vi-VN")}đ`,
+            bankName: quote.refundAmount > 0 ? bankName : null,
+            bankAccountNumber: quote.refundAmount > 0 ? bankAccountNumber : null,
+            bankAccountName: quote.refundAmount > 0 ? bankAccountName : null,
+          },
+          include: this.requestInclude(),
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    await this.auditService.log({
+      userId,
+      action: "MEMBERSHIP_CHANGE_REQUESTED",
+      entity: "MembershipChangeRequest",
+      entityId: request.id,
+      metadata: {
+        type: MembershipChangeType.PACKAGE_DOWNGRADE,
+        membershipId: current.id,
+        targetPackageId: pkg.id,
+        ...quote,
+      },
+    });
+    await this.notificationsService.notifyAdmins(
+      {
+        type: "MEMBERSHIP",
+        title: "Phiếu hạ gói cần duyệt",
+        content: `${member.fullName} xin hạ gói ${current.package.name} → ${pkg.name}${
+          quote.refundAmount > 0
+            ? `, hoàn ${quote.refundAmount.toLocaleString("vi-VN")}đ về ${bankName} ${bankAccountNumber}`
+            : ", không phát sinh hoàn tiền"
+        }.`,
+        link: "/admin/memberships",
+        referenceType: "MEMBERSHIP_CHANGE",
+        referenceId: request.id,
+        aboutMemberId: member.id,
+      },
+      userId,
+    );
+    return {
+      kind: "DOWNGRADE" as const,
+      message:
+        quote.refundAmount > 0
+          ? `Đã gửi phiếu hạ gói. Sau khi được duyệt, phòng tập sẽ chuyển hoàn ${quote.refundAmount.toLocaleString("vi-VN")}đ vào tài khoản của bạn.`
+          : "Đã gửi phiếu hạ gói, chờ phòng tập phê duyệt.",
+      quote,
+      request,
+    };
+  }
+
+  private async loadPackageChangeContext(userId: string, packageId: string) {
+    const member = await this.prisma.member.findUnique({
+      where: { userId },
+      select: { id: true, fullName: true, ownerPartnerId: true },
+    });
+    if (!member)
+      throw new ForbiddenException("Tài khoản không gắn với hồ sơ hội viên");
+    const now = new Date();
+    const current = await this.prisma.membership.findFirst({
+      where: {
+        memberId: member.id,
+        status: "ACTIVE",
+        startDate: { lte: now },
+        endDate: { gte: now },
+      },
+      include: { package: true },
+      orderBy: { startDate: "desc" },
+    });
+    if (!current) throw new NotFoundException("Bạn chưa có gói tập đang hoạt động");
+    if (
+      current.freezeStartedAt &&
+      current.freezeStartedAt <= now &&
+      (!current.freezeEndsAt || current.freezeEndsAt >= now)
+    ) {
+      throw new ConflictException("Gói tập đang bảo lưu, chưa thể đổi gói");
+    }
+    if (current.packageId === packageId) {
+      throw new BadRequestException("Đây đang là gói tập hiện tại của bạn");
+    }
+    const pkg = await this.prisma.membershipPackage.findUnique({
+      where: { id: packageId },
+    });
+    if (
+      !pkg ||
+      (pkg.ownerPartnerId ?? null) !== (member.ownerPartnerId ?? null) ||
+      pkg.status !== "ACTIVE" ||
+      pkg.type === "SESSION_BASED" ||
+      pkg.durationDays <= 0
+    ) {
+      throw new NotFoundException("Gói tập không tồn tại hoặc đã ngừng bán");
+    }
+    return { member, current, pkg };
+  }
+
+  /** Không cho đổi gói khi còn hoá đơn chờ thanh toán hoặc phiếu thay đổi chưa xong. */
+  private async assertNoPendingChange(
+    tx: Prisma.TransactionClient,
+    memberId: string,
+    membershipId: string,
+  ) {
+    const pending = await tx.membership.findFirst({
+      where: {
+        memberId,
+        OR: [{ status: "PENDING" }, { payments: { some: { status: "PENDING" } } }],
+      },
+      select: { id: true },
+    });
+    if (pending) {
+      throw new ConflictException(
+        "Bạn đang có hoá đơn gói tập chờ thanh toán. Hãy thanh toán hoặc huỷ hoá đơn đó trước.",
+      );
+    }
+    const openRequest = await tx.membershipChangeRequest.findFirst({
+      where: { membershipId, status: { in: ACTIVE_REQUEST_STATUSES } },
+      select: { id: true },
+    });
+    if (openRequest) {
+      throw new ConflictException("Gói tập đang có yêu cầu thay đổi chưa hoàn tất");
+    }
+  }
+
+  /** Gắn tên/giá gói đích cho phiếu hạ gói (cột targetPackageId không có quan hệ Prisma). */
+  private async attachTargetPackages<T extends { targetPackageId: string | null }>(
+    requests: T[],
+  ) {
+    const ids = [...new Set(requests.map((r) => r.targetPackageId).filter(Boolean))] as string[];
+    if (ids.length === 0) return requests.map((r) => ({ ...r, targetPackage: null }));
+    const packages = await this.prisma.membershipPackage.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, type: true, durationDays: true, visitLimit: true, price: true },
+    });
+    const byId = new Map(packages.map((p) => [p.id.toLowerCase(), p]));
+    return requests.map((r) => ({
+      ...r,
+      targetPackage: r.targetPackageId ? (byId.get(r.targetPackageId.toLowerCase()) ?? null) : null,
+    }));
+  }
+
+  /** Admin duyệt phiếu hạ gói: kích hoạt gói mới ngay, gói cũ kết thúc; còn khoản hoàn → chờ chi. */
+  private async approveDowngrade(
+    request: Awaited<ReturnType<MembershipChangesService["getRequest"]>>,
+    actorId: string,
+    dto: ApproveMembershipChangeDto,
+  ) {
+    const refund = Number(request.proposedRefundAmount ?? 0);
+    if (!request.targetPackageId) {
+      throw new ConflictException("Phiếu hạ gói thiếu gói đích");
+    }
+    const pkg = await this.prisma.membershipPackage.findUnique({
+      where: { id: request.targetPackageId },
+    });
+    if (!pkg) throw new ConflictException("Gói đích không còn tồn tại");
+    const code = await nextPaymentCode(this.prisma);
+    const now = new Date();
+
+    const updated = await this.prisma.$transaction(
+      async (tx) => {
+        const old = await tx.membership.findFirst({
+          where: { id: request.membershipId, status: "ACTIVE" },
+          select: { id: true },
+        });
+        if (!old) {
+          throw new ConflictException("Gói tập cũ không còn hoạt động để đổi");
+        }
+        await tx.membership.update({
+          where: { id: old.id },
+          data: { status: "CANCELLED" },
+        });
+        const endDate = new Date(now.getTime() + pkg.durationDays * DAY_MS);
+        const created = await tx.membership.create({
+          data: {
+            memberId: request.memberId,
+            packageId: pkg.id,
+            status: "ACTIVE",
+            startDate: now,
+            endDate,
+            price: pkg.price,
+            discountAmount: 0,
+            finalAmount: pkg.price,
+            ptSessionsIncluded: pkg.sessions,
+            ptSessionValue: pkg.ptSessionValue,
+            dailyVisitLimit: pkg.dailyVisitLimit,
+          },
+        });
+        await tx.invoice.create({
+          data: {
+            invoiceNumber: code,
+            memberId: request.memberId,
+            membershipId: created.id,
+            subtotal: pkg.price,
+            discount: pkg.price,
+            total: 0,
+            status: "PAID",
+            issuedAt: now,
+          },
+        });
+        await shiftUpcomingMemberships(tx, request.memberId, created.id, endDate);
+        const done = refund <= 0;
+        const result = await tx.membershipChangeRequest.updateMany({
+          where: { id: request.id, status: MembershipChangeStatus.PENDING_MANAGER_APPROVAL },
+          data: {
+            status: done
+              ? MembershipChangeStatus.COMPLETED
+              : MembershipChangeStatus.PENDING_PAYOUT,
+            approvedAt: now,
+            approvedById: actorId,
+            reviewNote: dto.note?.trim() || null,
+            newMembershipId: created.id,
+            ...(done
+              ? {
+                  completedAt: now,
+                  completedById: actorId,
+                  refundAmount: new Prisma.Decimal(0),
+                }
+              : {}),
+          },
+        });
+        if (result.count !== 1) {
+          throw new ConflictException("Yêu cầu vừa được xử lý bởi một thao tác khác");
+        }
+        return tx.membershipChangeRequest.findUniqueOrThrow({
+          where: { id: request.id },
+          include: this.requestInclude(),
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    await this.notifyMember(
+      request.memberId,
+      "Phiếu hạ gói đã được duyệt",
+      refund > 0
+        ? `Gói ${pkg.name} đã được kích hoạt. Phòng tập sẽ chuyển hoàn ${refund.toLocaleString("vi-VN")}đ vào tài khoản ${request.bankName ?? ""} ${request.bankAccountNumber ?? ""}.`
+        : `Gói ${pkg.name} đã được kích hoạt bằng giá trị còn lại của gói cũ.`,
+      request.id,
+    );
+    await this.auditService.log({
+      userId: actorId,
+      action: "MEMBERSHIP_CHANGE",
+      entity: "MembershipChangeRequest",
+      entityId: request.id,
+      metadata: {
+        type: MembershipChangeType.PACKAGE_DOWNGRADE,
+        newPackageId: pkg.id,
+        refund,
+        note: dto.note ?? null,
+      },
+    });
+    return {
+      message:
+        refund > 0
+          ? `Đã đổi sang gói ${pkg.name}; chờ ghi nhận chuyển hoàn ${refund.toLocaleString("vi-VN")}đ`
+          : `Đã đổi sang gói ${pkg.name}`,
+      request: updated,
+    };
   }
 
   async getPtReconciliation(id: string) {
@@ -662,6 +1084,9 @@ export class MembershipChangesService {
     if (request.type === MembershipChangeType.FREEZE) {
       return this.approveFreeze(request, actorId, dto);
     }
+    if (request.type === MembershipChangeType.PACKAGE_DOWNGRADE) {
+      return this.approveDowngrade(request, actorId, dto);
+    }
     throw new ConflictException("Loại yêu cầu không được hỗ trợ");
   }
 
@@ -714,8 +1139,9 @@ export class MembershipChangesService {
     dto: RecordMembershipRefundDto,
   ) {
     const request = await this.getRequest(id);
+    const isDowngrade = request.type === MembershipChangeType.PACKAGE_DOWNGRADE;
     if (
-      request.type !== MembershipChangeType.CANCEL_REFUND ||
+      (request.type !== MembershipChangeType.CANCEL_REFUND && !isDowngrade) ||
       request.status !== MembershipChangeStatus.PENDING_PAYOUT
     ) {
       throw new ConflictException("Yêu cầu chưa được phê duyệt chi tiền");
@@ -788,7 +1214,8 @@ export class MembershipChangesService {
         );
       }
 
-      await this.cancelMembership(tx, request.membershipId);
+      // Hạ gói: gói cũ đã kết thúc lúc duyệt, gói mới đang chạy — không huỷ thêm gì
+      if (!isDowngrade) await this.cancelMembership(tx, request.membershipId);
       const requestUpdate = await tx.membershipChangeRequest.updateMany({
         where: { id, status: MembershipChangeStatus.PENDING_PAYOUT },
         data: {
@@ -808,8 +1235,10 @@ export class MembershipChangesService {
       await tx.notification.create({
         data: {
           memberId: request.memberId,
-          title: "Đã hoàn tiền và chấm dứt hợp đồng",
-          content: `Phòng tập đã ghi nhận hoàn ${amount.toLocaleString("vi-VN")}đ qua ${dto.refundMethod === "CASH" ? "tiền mặt" : "chuyển khoản"}.`,
+          title: isDowngrade
+            ? "Đã chuyển hoàn chênh lệch hạ gói"
+            : "Đã hoàn tiền và chấm dứt hợp đồng",
+          content: `Phòng tập đã ghi nhận hoàn ${amount.toLocaleString("vi-VN")}đ qua ${dto.refundMethod === "CASH" ? "tiền mặt" : `chuyển khoản${request.bankAccountNumber ? ` vào ${request.bankName ?? ""} ${request.bankAccountNumber}` : ""}`}${dto.refundReference?.trim() ? ` (mã GD ${dto.refundReference.trim()})` : ""}.`,
           type: "PAYMENT",
           link: "/member/membership",
           referenceType: "MEMBERSHIP_REFUND_PAID",
@@ -1159,6 +1588,7 @@ export class MembershipChangesService {
   private typeLabel(type: string) {
     if (type === MembershipChangeType.CANCEL_REFUND)
       return "chấm dứt/hoàn tiền";
+    if (type === MembershipChangeType.PACKAGE_DOWNGRADE) return "hạ gói";
     return "bảo lưu";
   }
 }

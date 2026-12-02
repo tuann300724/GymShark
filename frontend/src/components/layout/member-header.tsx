@@ -43,7 +43,7 @@ const NAV_ITEMS = [
   { name: 'Gói tập của tôi', href: '/member/membership', icon: CreditCard },
   { name: 'Lịch sử check-in', href: '/member/checkins', icon: LogIn },
   { name: 'Thanh toán', href: '/member/payments', icon: Receipt },
-  { name: 'Lịch sử mua nước', href: '/member/beverages', icon: CupSoda },
+  { name: 'Mua hàng tại quầy', href: '/member/beverages', icon: CupSoda },
   { name: 'Tiến trình', href: '/member/progress', icon: Dumbbell },
   { name: 'Giới thiệu', href: '/member/referral', icon: User },
 ];
@@ -205,7 +205,7 @@ export function MemberHeader() {
                       className="flex w-full items-center gap-2 px-3 py-2 text-chalk transition-colors hover:bg-ink"
                     >
                       <CupSoda className="size-3.5" />
-                      Lịch sử mua nước
+                      Mua hàng tại quầy
                     </Link>
                   )}
                   <Link

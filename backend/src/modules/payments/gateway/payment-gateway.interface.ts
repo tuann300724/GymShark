@@ -28,7 +28,7 @@ export interface GatewayCreateOrderResult {
 
 /**
  * Trừu tượng hóa cổng thanh toán — không nhúng logic gateway trực tiếp vào
- * PaymentsService. Step sau implement: MomoPaymentGateway, VNPayPaymentGateway.
+ * PaymentsService. Chuyển khoản tự xác nhận qua payOS (modules/payos).
  */
 export interface PaymentGateway {
   readonly method: GatewayMethod;

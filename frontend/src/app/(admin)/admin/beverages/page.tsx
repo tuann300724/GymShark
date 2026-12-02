@@ -229,7 +229,7 @@ export default function BeveragesDashboardPage() {
       </div>
     );
   }
-  if (isError) return <ErrorState title="Không tải được dashboard nước uống" onRetry={refetch} />;
+  if (isError) return <ErrorState title="Không tải được dashboard quầy hàng" onRetry={refetch} />;
 
   return (
     <div className="space-y-6">
@@ -252,11 +252,11 @@ export default function BeveragesDashboardPage() {
                 </span>
               </div>
               <h1 className="font-display text-2xl font-black uppercase tracking-tight text-chalk sm:text-3xl lg:text-4xl">
-                Dashboard Nước Uống
+                Dashboard Quầy Hàng
               </h1>
               <p className="max-w-2xl text-xs leading-relaxed text-muted sm:text-sm">
                 Theo dõi doanh thu, lãi gộp và tồn kho theo thời gian thực — thao tác nhanh các
-                nghiệp vụ quầy nước.
+                nghiệp vụ quầy hàng (nước uống, thực phẩm chức năng, thực phẩm dinh dưỡng).
               </p>
             </div>
 
@@ -607,7 +607,7 @@ export default function BeveragesDashboardPage() {
               <CardTitle className="font-display text-lg font-bold uppercase tracking-tight">
                 Truy cập nhanh
               </CardTitle>
-              <p className="mt-1 text-xs text-muted">Các nghiệp vụ quầy nước</p>
+              <p className="mt-1 text-xs text-muted">Các nghiệp vụ quầy hàng</p>
             </CardHeader>
             <CardContent className="space-y-2.5">
               {QUICK_LINKS.map(({ href, label, description, icon: Icon }) => (

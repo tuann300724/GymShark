@@ -158,7 +158,7 @@ export default function BeverageImportsPage() {
         <div>
           <p className="meta-label">Quản lý kho</p>
           <h1 className="mt-1 font-display text-3xl font-bold uppercase text-chalk">
-            Phiếu nhập nước uống
+            Phiếu nhập kho
           </h1>
         </div>
         <Button onClick={() => setCreateOpen(true)}>

@@ -253,7 +253,7 @@ export interface MemberMe {
   member: MemberProfile | null;
 }
 
-export type MemberAffiliation =
+type MemberAffiliation =
   { type: 'COMMUNITY' } | { type: 'GYM'; gymName: string | null; branchName: string | null };
 
 export interface Membership {
@@ -411,7 +411,7 @@ interface MemberAttendanceRow {
   lastVisit: string | null;
 }
 
-export interface AttendanceFacility {
+interface AttendanceFacility {
   id: string | null;
   name: string;
   tier: GymTier | null;
@@ -893,7 +893,7 @@ export interface TrainerProfileDraft {
   hourlyRate?: number | null;
 }
 
-export type TrainerProfileReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+type TrainerProfileReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export interface TrainerDetail extends TrainerPublic {
   /** ADMIN = quản trị tạo, SELF = tạo từ đơn PT tự do được duyệt */

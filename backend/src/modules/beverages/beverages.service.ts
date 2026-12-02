@@ -10,6 +10,8 @@ import { createHash, randomUUID } from "crypto";
 import { AuditService } from "../audit-logs/audit-logs.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import { CassoMatch, CassoService } from "../casso/casso.service";
+import { PayosService } from "../payos/payos.service";
+import { assertStaffOnShift } from "../../common/utils/shift-guard";
 import { NotificationsService } from "../notifications/notifications.service";
 import {
   branchFilter,
@@ -52,6 +54,7 @@ export class BeveragesService {
     private readonly auditService: AuditService,
     private readonly cassoService: CassoService,
     private readonly notificationsService: NotificationsService,
+    private readonly payos: PayosService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -186,18 +189,24 @@ export class BeveragesService {
     }));
   }
 
-  private async cassoSaleMatch(
+  /** Mã đối tượng của link payOS bán nước: gắn với đơn vị bán + mã tham chiếu giỏ hàng */
+  private payosTarget(scope: BeverageScope, reference: string) {
+    return `${scope.partnerId ?? "system"}:${reference}`;
+  }
+
+  /** Số tiền phải thu + mã hội viên của giỏ chuyển khoản (giá lấy từ DB, không tin client). */
+  private async transferQuote(
     dto: CompleteBeverageSaleDto,
     items: { productId: string; quantity: number }[],
     scope: BeverageScope,
-  ): Promise<CassoMatch | null> {
+  ): Promise<{ memberCode: string; amount: number; reference: string }> {
     if (dto.paymentMethod !== "BANK_TRANSFER") {
       throw new BadRequestException(
-        "Đối soát CASSO chỉ áp dụng cho chuyển khoản.",
+        "Đối soát tự động chỉ áp dụng cho chuyển khoản.",
       );
     }
     if (!dto.cassoReference) {
-      throw new BadRequestException("Thiếu mã nội dung chuyển khoản CASSO.");
+      throw new BadRequestException("Thiếu mã tham chiếu chuyển khoản.");
     }
 
     const members = await this.prisma.$queryRaw<{ code: string }[]>(
@@ -248,23 +257,64 @@ export class BeveragesService {
       );
     }
 
+    return {
+      memberCode: members[0].code,
+      amount: Math.round(subtotal - discount),
+      reference: dto.cassoReference,
+    };
+  }
+
+  private async cassoSaleMatch(
+    dto: CompleteBeverageSaleDto,
+    items: { productId: string; quantity: number }[],
+    scope: BeverageScope,
+  ): Promise<CassoMatch | null> {
+    const quote = await this.transferQuote(dto, items, scope);
+
+    // payOS: giỏ hàng đã có QR payOS → chỉ chấp nhận khi payOS báo đã thanh toán đủ
+    const link = await this.payos.findLink("BEVERAGE", this.payosTarget(scope, quote.reference));
+    if (link) {
+      const fresh = await this.payos.refresh(link);
+      if (fresh.status !== "PAID" || Number(fresh.amount) !== quote.amount) return null;
+      // Marker [CASSO_TXN:PAYOS-...] trong createSale chặn dùng 1 giao dịch cho 2 hoá đơn
+      return { maGd: `PAYOS-${fresh.orderCode.toString()}`, amount: Number(fresh.amount), row: {} };
+    }
+    if (await this.payos.isEnabled(scope.partnerId)) return null;
+
     const rows = await this.cassoService.poll(true);
     if (!rows.length) {
       throw new BadRequestException(
         "Chưa đọc được dữ liệu CASSO. Vui lòng kiểm tra cấu hình và thử lại.",
       );
     }
-    const match = this.cassoService.findMatch(
-      rows,
-      members[0].code,
-      dto.cassoReference,
-      Math.round(subtotal - discount),
-    );
+    const match = this.cassoService.findMatch(rows, quote.memberCode, quote.reference, quote.amount);
     if (!match?.maGd) return null;
     return match;
   }
 
+  /**
+   * QR payOS cho giỏ hàng bán nước — tiền vào kênh payOS của đơn vị bán (Gym Master hoặc đối tác).
+   * { enabled: false } khi chưa kết nối payOS → POS dùng QR chuyển khoản + CASSO như cũ.
+   */
+  async payosLinkForSale(dto: CompleteBeverageSaleDto, actor?: BeverageActor) {
+    // Nhân viên phòng gym đối tác phải đang trong ca làm mới thao tác tại quầy
+    await assertStaffOnShift(this.prisma, actor?.id);
+    const scope = await this.scope(actor);
+    const quote = await this.transferQuote(dto, this.combineSaleItems(dto), scope);
+    const link = await this.payos.ensureLink({
+      owner: scope.partnerId,
+      targetType: "BEVERAGE",
+      targetId: this.payosTarget(scope, quote.reference),
+      amount: quote.amount,
+      description: `NUOC ${quote.memberCode}`,
+      returnPath: scope.partnerId ? "/partner/beverages/pos" : "/admin/beverages/pos",
+      expiresInMinutes: 30,
+    });
+    return link ? this.payos.view(link) : { enabled: false };
+  }
+
   async verifySaleTransfer(dto: CompleteBeverageSaleDto, actor?: BeverageActor) {
+    await assertStaffOnShift(this.prisma, actor?.id);
     const items = this.combineSaleItems(dto);
     const match = await this.cassoSaleMatch(dto, items, await this.scope(actor));
     return match
@@ -350,6 +400,8 @@ export class BeveragesService {
     }
     if (query.category)
       filters.push(Prisma.sql`p.category = ${query.category}`);
+    if (query.productGroup)
+      filters.push(Prisma.sql`p.productGroup = ${query.productGroup}`);
     if (query.search) {
       const like = `%${query.search.trim()}%`;
       filters.push(
@@ -364,14 +416,14 @@ export class BeveragesService {
     const offset = (page - 1) * limit;
     const rows = await this.prisma.$queryRaw<any[]>(Prisma.sql`
       SELECT
-        p.id, p.code, p.name, p.category, p.brand, p.unit, p.volumeMl,
+        p.id, p.code, p.name, p.category, p.productGroup, p.brand, p.unit, p.volumeMl,
         p.costPrice, p.sellingPrice, p.minStock, p.status, p.description,
         COALESCE(SUM(v.stockQuantity), 0) AS stockQuantity
       FROM dbo.BeverageProduct AS p
       LEFT JOIN dbo.vw_BeverageStock AS v
         ON v.productId = p.id AND ${this.locationScopeSql(scope, "v.branchId")}
       ${where}
-      GROUP BY p.id, p.code, p.name, p.category, p.brand, p.unit, p.volumeMl,
+      GROUP BY p.id, p.code, p.name, p.category, p.productGroup, p.brand, p.unit, p.volumeMl,
         p.costPrice, p.sellingPrice, p.minStock, p.status, p.description
       ORDER BY p.name
       OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY
@@ -404,7 +456,7 @@ export class BeveragesService {
         ? Prisma.sql`AND p.status = N'ACTIVE'`
         : Prisma.empty;
     const rows = await this.prisma.$queryRaw<any[]>(Prisma.sql`
-      SELECT p.id, p.code, p.name, p.category, p.brand, p.unit, p.volumeMl,
+      SELECT p.id, p.code, p.name, p.category, p.productGroup, p.brand, p.unit, p.volumeMl,
         p.costPrice, p.sellingPrice, p.minStock, p.status, p.description,
         p.createdAt, p.updatedAt,
         COALESCE(v.stockQuantity, 0) AS stockQuantity,
@@ -461,11 +513,12 @@ export class BeveragesService {
         finalCode = code;
         await tx.$executeRaw(Prisma.sql`
           INSERT INTO dbo.BeverageProduct
-            (id, code, name, category, brand, unit, volumeMl, costPrice,
+            (id, code, name, category, productGroup, brand, unit, volumeMl, costPrice,
              sellingPrice, minStock, status, description, createdAt, updatedAt, ownerPartnerId)
           VALUES
             (CONVERT(uniqueidentifier, ${id}), ${code}, ${dto.name.trim()},
-             ${dto.category?.trim() || null}, ${dto.brand?.trim() || null}, ${dto.unit.trim()},
+             ${dto.category?.trim() || null}, ${dto.productGroup ?? "BEVERAGE"},
+             ${dto.brand?.trim() || null}, ${dto.unit.trim()},
              ${dto.volumeMl ?? null}, ${dto.costPrice}, ${dto.sellingPrice}, ${dto.minStock},
              ${dto.status ?? "ACTIVE"}, ${dto.description?.trim() || null}, SYSDATETIME(), SYSDATETIME(),
              ${scope.partnerId})
@@ -518,6 +571,8 @@ export class BeveragesService {
       assignments.push(Prisma.sql`name = ${dto.name.trim()}`);
     if (dto.category !== undefined)
       assignments.push(Prisma.sql`category = ${dto.category?.trim() || null}`);
+    if (dto.productGroup !== undefined)
+      assignments.push(Prisma.sql`productGroup = ${dto.productGroup}`);
     if (dto.brand !== undefined)
       assignments.push(Prisma.sql`brand = ${dto.brand?.trim() || null}`);
     if (dto.unit !== undefined)
@@ -802,6 +857,8 @@ export class BeveragesService {
   }
 
   async createSale(dto: CompleteBeverageSaleDto, actor: BeverageActor) {
+    // Nhân viên phòng gym đối tác phải đang trong ca làm mới được bán
+    await assertStaffOnShift(this.prisma, actor.id);
     const items = this.combineSaleItems(dto);
     const scope = await this.scope(actor);
     const previousSale = await this.prisma.$queryRaw<
@@ -1202,13 +1259,15 @@ export class BeveragesService {
       );
     if (query.category)
       filters.push(Prisma.sql`p.category = ${query.category}`);
+    if (query.productGroup)
+      filters.push(Prisma.sql`p.productGroup = ${query.productGroup}`);
     if (query.search) {
       const like = `%${query.search.trim()}%`;
       filters.push(Prisma.sql`(p.code LIKE ${like} OR p.name LIKE ${like})`);
     }
     const rows = await this.prisma.$queryRaw<any[]>(Prisma.sql`
       SELECT p.id AS productId, p.code AS productCode, p.name AS productName,
-        p.category, p.unit, p.minStock,
+        p.category, p.productGroup, p.unit, p.minStock,
         COALESCE(v.stockQuantity, 0) AS stockQuantity,
         CASE WHEN COALESCE(v.stockQuantity, 0) <= 0 THEN N'OUT_OF_STOCK'
              WHEN COALESCE(v.stockQuantity, 0) <= p.minStock THEN N'LOW_STOCK'
@@ -1243,6 +1302,8 @@ export class BeveragesService {
       );
     if (query.category)
       filters.push(Prisma.sql`p.category = ${query.category}`);
+    if (query.productGroup)
+      filters.push(Prisma.sql`p.productGroup = ${query.productGroup}`);
     if (query.search) {
       const like = `%${query.search.trim()}%`;
       filters.push(Prisma.sql`(p.code LIKE ${like} OR p.name LIKE ${like})`);

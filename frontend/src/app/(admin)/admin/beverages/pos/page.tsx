@@ -18,8 +18,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useToast } from '@/components/ui/toast';
-import { formatCurrency, formatDateTime } from '@/lib/utils';
+import { cn, formatCurrency, formatDateTime } from '@/lib/utils';
 import { paymentApi } from '@/services/payment.service';
+import { PRODUCT_GROUPS, type ProductGroup } from '@/lib/product-groups';
+import { ShiftRequiredNotice, useShiftGate } from '@/components/shifts/shift-clock';
+import { payosBank, payosQrUrl, type PayosLink } from '@/services/payos.service';
 import type { BankInfo } from '@/services/types';
 import { Minus, Plus, Printer, Copy, Search, ShoppingCart, UserRound, X } from 'lucide-react';
 import {
@@ -49,10 +52,13 @@ function message(error: unknown) {
 
 export default function BeveragePosPage() {
   const queryClient = useQueryClient();
+  // Nhân viên phòng gym đối tác phải vào ca mới bán được
+  const shiftGate = useShiftGate();
   const toast = useToast();
   const [memberSearch, setMemberSearch] = useState('');
   const [member, setMember] = useState<Member | null>(null);
   const [productSearch, setProductSearch] = useState('');
+  const [productGroup, setProductGroup] = useState<ProductGroup | ''>('');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState('0');
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
@@ -83,8 +89,13 @@ export default function BeveragePosPage() {
     isError: productsError,
     refetch,
   } = useQuery({
-    queryKey: ['beverage-pos-products', productSearch],
-    queryFn: () => beverageApi.products({ search: productSearch || undefined, limit: 100 }),
+    queryKey: ['beverage-pos-products', productSearch, productGroup],
+    queryFn: () =>
+      beverageApi.products({
+        search: productSearch || undefined,
+        productGroup: productGroup || undefined,
+        limit: 100,
+      }),
     retry: 0,
   });
   const { data: sales } = useQuery({
@@ -140,13 +151,6 @@ export default function BeveragePosPage() {
   }, [cart.length, member, orderFingerprint, paymentIntent?.fingerprint]);
   const activePaymentIntent =
     paymentIntent?.fingerprint === orderFingerprint ? paymentIntent : null;
-  const transferContent =
-    member && activePaymentIntent ? `GYM ${member.code} ${activePaymentIntent.cassoReference}` : '';
-  const bankInfo = bankInfoQuery.data;
-  const qrUrl =
-    bankInfo && transferContent && cart.length > 0 && total > 0
-      ? `https://img.vietqr.io/image/${encodeURIComponent(bankInfo.shortName)}-${encodeURIComponent(bankInfo.accountNumber)}-qr_only.svg?amount=${Math.round(total)}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(bankInfo.accountName)}`
-      : null;
   const salePayload = useMemo<BeverageSalePayload | null>(
     () =>
       member && activePaymentIntent && cart.length
@@ -166,10 +170,35 @@ export default function BeveragePosPage() {
         : null,
     [activePaymentIntent, cart, discountAmount, member, paymentMethod],
   );
+  // payOS: đơn vị bán đã kết nối → QR payOS động (tiền vào tài khoản payOS của đơn vị bán)
+  const payosSaleQuery = useQuery({
+    queryKey: ['beverage-payos-link', activePaymentIntent?.requestId, total],
+    queryFn: () => beverageApi.payosLink(salePayload!),
+    enabled: paymentMethod === 'BANK_TRANSFER' && !!salePayload && total > 0 && !shiftGate.blocked,
+    retry: 0,
+    staleTime: Infinity,
+  });
+  const payosLink = payosSaleQuery.data?.enabled ? (payosSaleQuery.data as PayosLink) : null;
+  const bankInfo = payosLink ? payosBank(payosLink) : bankInfoQuery.data;
+  const transferContent = payosLink
+    ? payosLink.description
+    : member && activePaymentIntent
+      ? `GYM ${member.code} ${activePaymentIntent.cassoReference}`
+      : '';
+  const qrUrl = payosLink
+    ? payosQrUrl(payosLink)
+    : bankInfo && transferContent && cart.length > 0 && total > 0
+      ? `https://img.vietqr.io/image/${encodeURIComponent(bankInfo.shortName)}-${encodeURIComponent(bankInfo.accountNumber)}-qr_only.svg?amount=${Math.round(total)}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(bankInfo.accountName)}`
+      : null;
   const transferCheckQuery = useQuery({
     queryKey: ['beverage-casso-check', activePaymentIntent?.requestId],
     queryFn: () => beverageApi.verifySaleTransfer(salePayload!),
-    enabled: paymentMethod === 'BANK_TRANSFER' && !!salePayload && !!bankInfo,
+    enabled:
+      paymentMethod === 'BANK_TRANSFER' &&
+      !!salePayload &&
+      !!bankInfo &&
+      !payosSaleQuery.isLoading &&
+      !shiftGate.blocked,
     retry: 0,
     refetchInterval: (query) => (query.state.data?.matched ? false : 5000),
     refetchIntervalInBackground: true,
@@ -237,10 +266,13 @@ export default function BeveragePosPage() {
 
   return (
     <div className="space-y-5">
+      <ShiftRequiredNotice gate={shiftGate} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="meta-label">Quầy lễ tân</p>
-          <h1 className="mt-1 font-display text-3xl font-bold uppercase text-chalk">Bán nước</h1>
+          <h1 className="mt-1 font-display text-3xl font-bold uppercase text-chalk">
+            Bán hàng tại quầy
+          </h1>
         </div>
         <Button variant="outline" onClick={() => setHistoryOpen((open) => !open)}>
           <ShoppingCart className="size-4" />
@@ -325,14 +357,32 @@ export default function BeveragePosPage() {
               <CardTitle>Chọn sản phẩm</CardTitle>
               <div className="w-full max-w-xs">
                 <Input
-                  aria-label="Tìm sản phẩm nước"
+                  aria-label="Tìm sản phẩm"
                   placeholder="Tên hoặc mã sản phẩm..."
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
                 />
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lọc theo nhóm hàng">
+                {[{ value: '' as const, short: 'Tất cả' }, ...PRODUCT_GROUPS].map((g) => (
+                  <button
+                    key={g.value || 'all'}
+                    type="button"
+                    aria-pressed={productGroup === g.value}
+                    onClick={() => setProductGroup(g.value)}
+                    className={cn(
+                      'rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
+                      productGroup === g.value
+                        ? 'border-neon bg-neon text-ink'
+                        : 'border-line text-muted hover:border-neon/50 hover:text-chalk',
+                    )}
+                  >
+                    {g.short}
+                  </button>
+                ))}
+              </div>
               {productsLoading ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Skeleton className="h-24" />
@@ -460,11 +510,13 @@ export default function BeveragePosPage() {
                 <div className="space-y-3 rounded-xl border border-line bg-ink p-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-chalk">Quét QR chuyển khoản</p>
-                    <span className="text-xs text-muted">{bankInfo?.bankName || 'Casso'}</span>
+                    <span className="text-xs text-muted">
+                      {bankInfo?.bankName || 'Chuyển khoản'}
+                    </span>
                   </div>
-                  {bankInfoQuery.isLoading ? (
+                  {payosSaleQuery.isLoading || (!payosLink && bankInfoQuery.isLoading) ? (
                     <p className="text-xs text-muted">Đang tải thông tin ngân hàng...</p>
-                  ) : bankInfoQuery.isError || !bankInfo ? (
+                  ) : !payosLink && (bankInfoQuery.isError || !bankInfo) ? (
                     <div className="space-y-2 text-xs text-danger">
                       <p>Không tải được thông tin nhận tiền.</p>
                       <Button
@@ -477,7 +529,7 @@ export default function BeveragePosPage() {
                     </div>
                   ) : (
                     <>
-                      {qrUrl ? (
+                      {qrUrl && bankInfo ? (
                         <div className="flex flex-col gap-3 sm:flex-row">
                           <a
                             href={qrUrl}
@@ -488,7 +540,7 @@ export default function BeveragePosPage() {
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={qrUrl}
-                              alt="Mã QR chuyển khoản bán nước"
+                              alt="Mã QR chuyển khoản bán hàng"
                               className="size-36 rounded-lg border border-line bg-chalk object-contain"
                             />
                           </a>
@@ -532,17 +584,19 @@ export default function BeveragePosPage() {
                       {qrUrl && (
                         <p className="text-xs text-muted" aria-live="polite">
                           {saleMutation.isPending
-                            ? 'Casso đã nhận tiền, đang hoàn tất hóa đơn...'
+                            ? 'Đã nhận tiền, đang hoàn tất hóa đơn...'
                             : saleMutation.isError && transferCheckQuery.data?.matched
-                              ? 'Casso đã xác nhận tiền nhưng hóa đơn chưa hoàn tất. Hãy thử lại thao tác tạo hóa đơn; không yêu cầu hội viên chuyển khoản lần nữa.'
+                              ? 'Đã xác nhận tiền nhưng hóa đơn chưa hoàn tất. Hãy thử lại thao tác tạo hóa đơn; không yêu cầu hội viên chuyển khoản lần nữa.'
                               : transferCheckQuery.isError
-                                ? 'Chưa kiểm tra được Casso; hệ thống sẽ thử lại sau 5 giây.'
+                                ? 'Chưa kiểm tra được giao dịch; hệ thống sẽ thử lại sau 5 giây.'
                                 : transferCheckQuery.data?.matched
                                   ? 'Đã nhận giao dịch, đang tạo hóa đơn...'
                                   : transferCheckQuery.isFetching
-                                    ? 'Đang tự động kiểm tra Casso mỗi 5 giây...'
+                                    ? payosLink
+                                      ? 'payOS đang chờ tiền vào — tự xác nhận ngay khi khách chuyển khoản...'
+                                      : 'Đang tự động kiểm tra giao dịch mỗi 5 giây...'
                                     : transferCheckQuery.data?.message ||
-                                      'Đang chờ giao dịch chuyển khoản; Casso sẽ tự kiểm tra mỗi 5 giây.'}
+                                      'Đang chờ giao dịch chuyển khoản; hệ thống tự kiểm tra mỗi 5 giây.'}
                         </p>
                       )}
                       {qrUrl && saleMutation.isError && transferCheckQuery.data?.matched && (
@@ -565,7 +619,7 @@ export default function BeveragePosPage() {
               {paymentMethod === 'CASH' && (
                 <Button
                   className="w-full"
-                  disabled={saleMutation.isPending || !cart.length || !member}
+                  disabled={saleMutation.isPending || !cart.length || !member || shiftGate.blocked}
                   onClick={checkout}
                 >
                   {saleMutation.isPending ? 'Đang xác nhận...' : 'Xác nhận thanh toán'}
@@ -586,7 +640,7 @@ export default function BeveragePosPage() {
               <EmptyState
                 icon={ShoppingCart}
                 title="Chưa có giao dịch"
-                description="Hóa đơn bán nước sẽ xuất hiện tại đây."
+                description="Hóa đơn bán hàng sẽ xuất hiện tại đây."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -644,7 +698,7 @@ export default function BeveragePosPage() {
       <Dialog
         open={Boolean(receipt)}
         onClose={() => setReceipt(null)}
-        title="Hóa đơn bán nước"
+        title="Hóa đơn bán hàng"
         className="max-w-2xl"
       >
         {receipt && (

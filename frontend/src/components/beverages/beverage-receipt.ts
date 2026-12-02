@@ -57,7 +57,7 @@ function readTriple(n: number, full: boolean): string {
 }
 
 /** Số tiền bằng chữ tiếng Việt, ví dụ 15000 → "Mười lăm nghìn đồng" */
-export function moneyInWords(amount: number): string {
+function moneyInWords(amount: number): string {
   let n = Math.round(Math.abs(Number(amount) || 0));
   if (n === 0) return 'Không đồng';
   const units = ['', ' nghìn', ' triệu', ' tỷ'];

@@ -17,8 +17,11 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { formatCurrency } from '@/lib/utils';
 import { getStoredUser } from '@/lib/auth';
 import { Eye, Package, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { PRODUCT_GROUPS, productGroupMeta, type ProductGroup } from '@/lib/product-groups';
+import { cn } from '@/lib/utils';
 
 interface ProductForm {
+  productGroup: ProductGroup;
   code: string;
   name: string;
   category: string;
@@ -35,6 +38,7 @@ interface ProductForm {
 }
 
 const EMPTY_FORM: ProductForm = {
+  productGroup: 'BEVERAGE',
   code: '',
   name: '',
   category: '',
@@ -58,6 +62,7 @@ function message(error: unknown) {
 
 function formFrom(product: BeverageProduct): ProductForm {
   return {
+    productGroup: product.productGroup ?? 'BEVERAGE',
     code: product.code,
     name: product.name,
     category: product.category || '',
@@ -80,6 +85,7 @@ export default function BeverageProductsPage() {
   const { confirm } = useConfirm();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
+  const [group, setGroup] = useState<ProductGroup | ''>('');
   const [includeInactive, setIncludeInactive] = useState(false);
   const [page, setPage] = useState(1);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -109,6 +115,7 @@ export default function BeverageProductsPage() {
   const query = {
     search: search || undefined,
     category: category || undefined,
+    productGroup: group || undefined,
     includeInactive: includeInactive || undefined,
     page,
     limit: 30,
@@ -166,11 +173,12 @@ export default function BeverageProductsPage() {
   function submit(event: React.FormEvent) {
     event.preventDefault();
     const payload = {
+      productGroup: form.productGroup,
       name: form.name.trim(),
       category: form.category.trim() || null,
       brand: form.brand.trim() || null,
       unit: form.unit.trim(),
-      volumeMl: form.volumeMl ? Number(form.volumeMl) : null,
+      volumeMl: form.productGroup === 'BEVERAGE' && form.volumeMl ? Number(form.volumeMl) : null,
       costPrice: Number(form.costPrice),
       sellingPrice: Number(form.sellingPrice),
       minStock: Number(form.minStock),
@@ -209,7 +217,7 @@ export default function BeverageProductsPage() {
         <div>
           <p className="meta-label">Danh mục kinh doanh</p>
           <h1 className="mt-1 font-display text-3xl font-bold uppercase text-chalk">
-            Sản phẩm nước uống
+            Sản phẩm quầy hàng
           </h1>
           {isPartner && (
             <p className="mt-1 max-w-2xl text-sm text-muted">
@@ -223,6 +231,35 @@ export default function BeverageProductsPage() {
             <Plus className="size-4" />
             Thêm sản phẩm
           </Button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Lọc theo nhóm hàng">
+        {[{ value: '' as const, label: 'Tất cả nhóm hàng', icon: Package }, ...PRODUCT_GROUPS].map(
+          (g) => {
+            const Icon = g.icon;
+            const active = group === g.value;
+            return (
+              <button
+                key={g.value || 'all'}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setGroup(g.value);
+                  setPage(1);
+                }}
+                className={cn(
+                  'inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors',
+                  active
+                    ? 'border-neon bg-neon text-ink'
+                    : 'border-line text-muted hover:border-neon/50 hover:text-chalk',
+                )}
+              >
+                <Icon className="size-4" />
+                {g.label}
+              </button>
+            );
+          },
         )}
       </div>
 
@@ -279,25 +316,20 @@ export default function BeverageProductsPage() {
             <EmptyState
               icon={Package}
               title="Chưa có sản phẩm"
-              description="Thêm sản phẩm nước uống để bắt đầu quản lý."
+              description="Thêm nước uống, thực phẩm chức năng hoặc thực phẩm dinh dưỡng để bắt đầu quản lý."
             />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[850px] text-left text-sm">
                 <thead className="border-y border-line text-xs uppercase text-muted">
                   <tr>
-                    {[
-                      'Sản phẩm',
-                      'Danh mục / thương hiệu',
-                      'Giá bán',
-                      'Tồn kho',
-                      'Trạng thái',
-                      '',
-                    ].map((title) => (
-                      <th key={title} className="px-4 py-3 font-semibold">
-                        {title}
-                      </th>
-                    ))}
+                    {['Sản phẩm', 'Nhóm / danh mục', 'Giá bán', 'Tồn kho', 'Trạng thái', ''].map(
+                      (title) => (
+                        <th key={title} className="px-4 py-3 font-semibold">
+                          {title}
+                        </th>
+                      ),
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -311,8 +343,13 @@ export default function BeverageProductsPage() {
                         </p>
                       </td>
                       <td className="px-4 py-3 text-muted">
-                        {product.category || '—'}
-                        {product.brand ? ` · ${product.brand}` : ''}
+                        <span className="inline-flex items-center gap-1 rounded-full border border-neon/30 bg-neon/10 px-2 py-0.5 text-[11px] font-semibold text-neon">
+                          {productGroupMeta(product.productGroup).short}
+                        </span>
+                        <p className="mt-1 text-xs">
+                          {product.category || '—'}
+                          {product.brand ? ` · ${product.brand}` : ''}
+                        </p>
                       </td>
                       <td className="px-4 py-3 font-semibold text-chalk">
                         {formatCurrency(product.sellingPrice)}
@@ -415,6 +452,46 @@ export default function BeverageProductsPage() {
         className="max-w-3xl"
       >
         <form className="space-y-4" onSubmit={submit}>
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">
+              Nhóm hàng
+            </p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {PRODUCT_GROUPS.map((g) => {
+                const Icon = g.icon;
+                const active = form.productGroup === g.value;
+                return (
+                  <button
+                    key={g.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        productGroup: g.value,
+                        // Đổi nhóm → gợi ý đơn vị tính phù hợp (giữ nguyên nếu đã nhập tay)
+                        unit: productGroupMeta(form.productGroup).units.includes(form.unit)
+                          ? g.units[0]
+                          : form.unit,
+                      })
+                    }
+                    className={cn(
+                      'flex items-start gap-2 rounded-xl border p-3 text-left transition-colors',
+                      active ? 'border-neon bg-neon/10' : 'border-line hover:border-neon/40',
+                    )}
+                  >
+                    <Icon
+                      className={cn('mt-0.5 size-4 shrink-0', active ? 'text-neon' : 'text-muted')}
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-chalk">{g.label}</span>
+                      <span className="block text-[11px] leading-snug text-muted">{g.hint}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {editing ? (
               <Input
@@ -450,7 +527,14 @@ export default function BeverageProductsPage() {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
             <Input
-              label="Danh mục"
+              label={form.productGroup === 'BEVERAGE' ? 'Danh mục' : 'Danh mục / quy cách'}
+              placeholder={
+                form.productGroup === 'SUPPLEMENT'
+                  ? 'vd: Whey protein · hũ 2.27kg'
+                  : form.productGroup === 'NUTRITION'
+                    ? 'vd: Thanh protein · 60g'
+                    : 'vd: Nước điện giải'
+              }
               value={form.category}
               onChange={(e) => setForm({ ...form, category: e.target.value })}
             />
@@ -459,20 +543,28 @@ export default function BeverageProductsPage() {
               value={form.brand}
               onChange={(e) => setForm({ ...form, brand: e.target.value })}
             />
-            <Input
-              label="Dung tích (ml)"
-              type="number"
-              min="1"
-              step="1"
-              value={form.volumeMl}
-              onChange={(e) => setForm({ ...form, volumeMl: e.target.value })}
-            />
+            {form.productGroup === 'BEVERAGE' && (
+              <Input
+                label="Dung tích (ml)"
+                type="number"
+                min="1"
+                step="1"
+                value={form.volumeMl}
+                onChange={(e) => setForm({ ...form, volumeMl: e.target.value })}
+              />
+            )}
             <Input
               label="Đơn vị tính"
               required
+              list="product-unit-options"
               value={form.unit}
-              onChange={(e) => setForm({ ...form, unit: e.target.value })}
+              onChange={(e) => setForm({ ...form, unit: e.target.value.toUpperCase() })}
             />
+            <datalist id="product-unit-options">
+              {productGroupMeta(form.productGroup).units.map((u) => (
+                <option key={u} value={u} />
+              ))}
+            </datalist>
             <Input
               label="Giá nhập"
               type="number"
@@ -558,8 +650,8 @@ export default function BeverageProductsPage() {
             <div>
               <p className="font-bold text-chalk">{detail.name}</p>
               <p className="text-muted">
-                {detail.code} · {detail.category || 'Chưa phân loại'} ·{' '}
-                {detail.brand || 'Không có thương hiệu'}
+                {productGroupMeta(detail.productGroup).label} · {detail.code} ·{' '}
+                {detail.category || 'Chưa phân loại'} · {detail.brand || 'Không có thương hiệu'}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3 rounded-xl border border-line p-3">
@@ -570,9 +662,10 @@ export default function BeverageProductsPage() {
                 Giá bán <b className="block text-chalk">{formatCurrency(detail.sellingPrice)}</b>
               </p>
               <p className="text-muted">
-                Dung tích / đơn vị{' '}
+                {detail.volumeMl ? 'Dung tích / đơn vị' : 'Đơn vị tính'}{' '}
                 <b className="block text-chalk">
-                  {detail.volumeMl || '—'} ml / {detail.unit}
+                  {detail.volumeMl ? `${detail.volumeMl} ml / ` : ''}
+                  {detail.unit}
                 </b>
               </p>
               <p className="text-muted">

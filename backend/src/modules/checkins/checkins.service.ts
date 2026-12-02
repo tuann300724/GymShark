@@ -21,6 +21,7 @@ import { FacesService, type FaceMatchResult } from "../faces/faces.service";
 import { FaceCheckInDto, FaceScanDto } from "./dto/checkin.dto";
 import { parseJsonText } from "../../common/utils/json-text";
 import { expireUsedUpCreditMemberships } from "../../common/utils/membership-usage";
+import { assertStaffOnShift } from "../../common/utils/shift-guard";
 
 const GYM_TIER_LABEL: Record<string, string> = {
   TIER_1: "Standard",
@@ -543,6 +544,8 @@ export class CheckinsService {
    * POST /checkins/face-checkout — lễ tân quét 1:N để check-out (tự tìm hội viên rồi đóng phiên đang mở)
    */
   async faceCheckOut(dto: FaceScanDto, role = "STAFF", actorId?: string) {
+    // Nhân viên phòng gym đối tác phải đang trong ca làm mới thao tác tại quầy
+    await assertStaffOnShift(this.prisma, actorId);
     const match = await this.facesService.matchGlobal(dto.embedding);
     if (!match) {
       throw new NotFoundException("Không nhận diện được hội viên nào.");
@@ -638,6 +641,8 @@ export class CheckinsService {
   }
 
   async faceScanForStaff(dto: FaceScanDto, role: string, actorId?: string) {
+    // Nhân viên phòng gym đối tác phải đang trong ca làm mới thao tác tại quầy
+    await assertStaffOnShift(this.prisma, actorId);
     const match = await this.facesService.matchGlobal(dto.embedding);
     if (!match) {
       throw new NotFoundException(
@@ -797,6 +802,8 @@ export class CheckinsService {
 
   /** POST /checkins/staff — lễ tân check-in hội viên theo memberId (không tin member) */
   async staffCheckIn(dto: StaffCheckInInput, role = "STAFF", actorId?: string) {
+    // Nhân viên phòng gym đối tác phải đang trong ca làm mới thao tác tại quầy
+    await assertStaffOnShift(this.prisma, actorId);
     const member = await this.prisma.member.findUnique({
       where: { id: dto.memberId },
     });
@@ -988,6 +995,8 @@ export class CheckinsService {
 
   /** POST /checkins/:id/checkout — admin/staff check-out giúp member */
   async checkoutById(id: string, actorId?: string) {
+    // Nhân viên phòng gym đối tác phải đang trong ca làm mới thao tác tại quầy
+    await assertStaffOnShift(this.prisma, actorId);
     const record = await this.prisma.checkIn.findUnique({ where: { id } });
     if (!record) throw new NotFoundException("Không tìm thấy phiên check-in.");
 

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -11,6 +11,7 @@ import { ProposeMembershipRefundDto } from "./dto/propose-membership-refund.dto"
 import { ReconcileMembershipPtDto } from "./dto/reconcile-membership-pt.dto";
 import { RecordMembershipRefundDto } from "./dto/record-membership-refund.dto";
 import { RejectMembershipChangeDto } from "./dto/reject-membership-change.dto";
+import { PackageChangeRequestDto } from "./dto/package-change.dto";
 import { MembershipChangesService } from "./membership-changes.service";
 
 @ApiTags("Membership changes")
@@ -27,6 +28,32 @@ export class MembershipChangesController {
   @ApiOperation({ summary: "Lịch sử yêu cầu thay đổi hợp đồng của hội viên" })
   findMine(@CurrentUser("id") userId: string) {
     return this.membershipChangesService.findMine(userId);
+  }
+
+  @Get("package-quote")
+  @Roles(Role.MEMBER)
+  @ApiOperation({
+    summary:
+      "Báo giá nâng/hạ gói: giá trị còn lại của gói hiện tại so với giá gói mới",
+  })
+  quotePackageChange(
+    @CurrentUser("id") userId: string,
+    @Query("packageId") packageId: string,
+  ) {
+    return this.membershipChangesService.quotePackageChange(userId, packageId);
+  }
+
+  @Post("package-change")
+  @Roles(Role.MEMBER)
+  @ApiOperation({
+    summary:
+      "Nâng gói → tạo hoá đơn trả thêm; hạ gói → gửi phiếu hoàn chênh lệch cho admin",
+  })
+  requestPackageChange(
+    @CurrentUser("id") userId: string,
+    @Body() dto: PackageChangeRequestDto,
+  ) {
+    return this.membershipChangesService.requestPackageChange(userId, dto);
   }
 
   @Get()

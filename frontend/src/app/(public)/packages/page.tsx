@@ -12,19 +12,9 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { StaggerGroup, StaggerItem } from '@/components/ui/motion';
 import { Reveal } from '@/components/home/reveal';
-import {
-  Check,
-  ArrowRight,
-  CreditCard,
-  CalendarDays,
-  PackageOpen,
-  Building2,
-  MapPin,
-  Search,
-  ExternalLink,
-} from 'lucide-react';
+import { GymFinder } from '@/components/packages/gym-finder';
+import { Check, ArrowRight, CreditCard, CalendarDays, PackageOpen, Building2 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
-import { gymTierLabel } from '@/lib/package-options';
 
 type SortKey = 'price_asc' | 'price_desc' | 'duration_asc' | 'duration_desc';
 
@@ -35,18 +25,9 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'duration_desc', label: 'Thời hạn giảm dần' },
 ];
 
-const normalizeBranchSearch = (value: string) =>
-  value
-    .toLocaleLowerCase('vi')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd');
-
 export default function PublicPackagesPage() {
   const router = useRouter();
   const [sort, setSort] = useState<SortKey>('price_asc');
-  const [focusedBranchId, setFocusedBranchId] = useState('');
-  const [branchSearch, setBranchSearch] = useState('');
 
   const {
     data: branches,
@@ -59,28 +40,6 @@ export default function PublicPackagesPage() {
     staleTime: 5 * 60 * 1000,
     retry: 1,
   });
-  const matchingBranches = (branches || []).filter((branch) => {
-    const query = normalizeBranchSearch(branchSearch.trim());
-    if (!query) return true;
-    return normalizeBranchSearch(
-      `${branch.name} ${branch.partner.businessName} ${branch.address || ''}`,
-    ).includes(query);
-  });
-  const mapBranch =
-    matchingBranches.find((branch) => branch.id === focusedBranchId) || matchingBranches[0];
-  // Ưu tiên toạ độ đối tác đã ghim trên bản đồ; chưa ghim thì tìm theo địa chỉ chữ
-  const mapAddress = mapBranch
-    ? mapBranch.latitude != null && mapBranch.longitude != null
-      ? `${mapBranch.latitude},${mapBranch.longitude}`
-      : `${mapBranch.address || mapBranch.name}, ${mapBranch.partner.businessName}, Việt Nam`
-    : '';
-  const mapEmbedUrl = mapAddress
-    ? `https://maps.google.com/maps?q=${encodeURIComponent(mapAddress)}&z=16&output=embed`
-    : '';
-  const mapExternalUrl = mapAddress
-    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapAddress)}`
-    : '';
-
   const {
     data: packages,
     isLoading,
@@ -142,8 +101,8 @@ export default function PublicPackagesPage() {
               Tìm phòng gym
             </h2>
             <p className="mt-1 text-sm text-muted">
-              Tìm theo khu vực để xem các cơ sở lân cận. Việc chọn cơ sở không ảnh hưởng đến đăng ký
-              gói tập.
+              Một gói tập dùng được ở mọi phòng cùng hạng hoặc thấp hơn. Chọn một cơ sở để xem vị
+              trí và chỉ đường.
             </p>
           </div>
 
@@ -156,122 +115,7 @@ export default function PublicPackagesPage() {
           ) : branchesError ? (
             <ErrorState onRetry={() => refetchBranches()} />
           ) : branches?.length ? (
-            <div className="space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <label className="relative block w-full sm:max-w-xl">
-                  <Search className="pointer-events-none absolute inset-y-0 left-3.5 my-auto size-4 text-muted" />
-                  <input
-                    type="search"
-                    value={branchSearch}
-                    onChange={(event) => setBranchSearch(event.target.value)}
-                    placeholder="Tìm theo tên phòng gym hoặc khu vực..."
-                    aria-label="Tìm phòng gym theo tên hoặc địa chỉ"
-                    className="h-11 w-full rounded-sm border border-line bg-surface pl-10 pr-3.5 text-sm text-chalk placeholder:text-muted focus:border-neon/70 focus:outline-none focus:ring-2 focus:ring-neon/70"
-                  />
-                </label>
-                <p className="text-xs text-muted" aria-live="polite">
-                  Tìm thấy {matchingBranches.length} / {branches.length} cơ sở
-                </p>
-              </div>
-
-              {matchingBranches.length ? (
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <div className="order-1 grid content-start gap-3 lg:order-2 lg:max-h-72 lg:overflow-y-auto lg:pr-1">
-                    {matchingBranches.map((branch) => {
-                      const isSelected = focusedBranchId === branch.id;
-                      return (
-                        <button
-                          key={branch.id}
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() => setFocusedBranchId(branch.id)}
-                          className={`rounded-2xl border p-3.5 text-left transition-colors ${
-                            isSelected
-                              ? 'border-neon bg-neon/10'
-                              : 'border-line bg-surface hover:border-neon/50'
-                          }`}
-                        >
-                          <span className="flex items-start justify-between gap-3">
-                            <span>
-                              <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                                {branch.partner.businessName}
-                              </span>
-                              <span className="mt-1 block font-semibold text-chalk">
-                                {branch.name}
-                              </span>
-                              {branch.partner.gymTier && (
-                                <span className="mt-1.5 inline-flex rounded-full border border-neon/30 bg-neon/10 px-2 py-0.5 text-[10px] font-semibold text-neon">
-                                  Hạng {gymTierLabel(branch.partner.gymTier)}
-                                </span>
-                              )}
-                            </span>
-                            <Building2
-                              className={`size-5 shrink-0 ${isSelected ? 'text-neon' : 'text-muted'}`}
-                            />
-                          </span>
-                          {branch.address && (
-                            <span className="mt-3 flex items-start gap-1.5 text-xs text-muted">
-                              <MapPin className="mt-0.5 size-3.5 shrink-0" />
-                              {branch.address}
-                            </span>
-                          )}
-                          <span
-                            className={`mt-3 inline-flex items-center gap-1.5 text-xs font-semibold ${
-                              isSelected ? 'text-neon' : 'text-muted'
-                            }`}
-                          >
-                            {isSelected ? (
-                              <>
-                                <Check className="size-3.5" /> Đang xem bản đồ
-                              </>
-                            ) : (
-                              'Xem vị trí trên bản đồ'
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {mapBranch && (
-                    <div className="order-2 overflow-hidden rounded-2xl border border-line bg-surface lg:order-1">
-                      <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3.5">
-                        <div className="min-w-0">
-                          <p className="meta-label">Bản đồ phòng gym</p>
-                          <p className="mt-1 truncate text-sm font-semibold text-chalk">
-                            {mapBranch.name}
-                          </p>
-                          <p className="mt-1 line-clamp-2 text-xs text-muted">
-                            {mapBranch.address || mapBranch.partner.businessName}
-                          </p>
-                        </div>
-                        <a
-                          href={mapExternalUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-neon hover:text-neon-hover"
-                        >
-                          Mở bản đồ <ExternalLink className="size-3.5" />
-                        </a>
-                      </div>
-                      <iframe
-                        title={`Bản đồ vị trí ${mapBranch.name}`}
-                        src={mapEmbedUrl}
-                        className="h-64 w-full border-0 sm:h-72"
-                        loading="lazy"
-                        referrerPolicy="no-referrer-when-downgrade"
-                      />
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <EmptyState
-                  icon={MapPin}
-                  title="Không tìm thấy phòng gym phù hợp"
-                  description="Thử tìm bằng tên phòng gym, tên đối tác hoặc khu vực khác."
-                />
-              )}
-            </div>
+            <GymFinder branches={branches} />
           ) : (
             <EmptyState
               icon={Building2}

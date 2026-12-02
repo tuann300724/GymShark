@@ -81,6 +81,7 @@ export type MembershipStatus =
 export const MembershipChangeType = {
   CANCEL_REFUND: "CANCEL_REFUND",
   FREEZE: "FREEZE",
+  PACKAGE_DOWNGRADE: "PACKAGE_DOWNGRADE",
 } as const;
 export type MembershipChangeType =
   (typeof MembershipChangeType)[keyof typeof MembershipChangeType];

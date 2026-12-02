@@ -85,7 +85,7 @@ Sửa nhiều/rộng → thêm `npm run build`. Sửa backend → `npm run build
 
 - Repo: `https://github.com/tuann300724/GymShark`, nhánh `main`.
 - Message chuẩn **Conventional Commits**: `feat(frontend): ...`, `fix(admin): ...`, `ci: ...`, `docs: ...`.
-- **Không push khi chưa được tôi đồng ý** (`opencode.jsonc` cũng đặt `git push` ở chế độ phải xác nhận).
+- **Không push khi chưa được tôi đồng ý**.
 - Không commit: `.env`, `.next/`, `dist/`, `node_modules/`, chụp màn hình/tập tin tạm.
 
 ## 7. QA giao diện
@@ -137,8 +137,8 @@ Nếu **browser tools disconnected** → dùng script Playwright ở `C:\Users\U
 
 Chi tiết lịch sử, quyết định, QA workflow: **WORKLOG.md** — file nội bộ chỉ giữ ở máy local, đã gỡ khỏi repo GitHub ngày 2026-11-19. Cập nhật gần nhất: 2026-11-17 (ẩn gói tập tính theo buổi, giữ gói theo ngày).
 
-- **2026-10-25:** Đã gỡ tính năng quản lý thiết bị/bảo trì khỏi backend, frontend, Prisma schema và seed. Migration `backend/prisma/sqlserver-remove-equipment-feature.sql` chỉ xóa hai bảng SQL Server khi chúng rỗng và không có bảng ngoài tham chiếu.
-- **2026-11-10:** Đã gỡ quản lý/chọn chi nhánh khỏi giao diện và API. Phân ca không còn gắn chi nhánh; nghiệp vụ kho đồ uống dùng một địa điểm mặc định. Migration `backend/prisma/sqlserver-remove-branch-management.sql` gộp tham chiếu dữ liệu kho về địa điểm đang hoạt động đầu tiên, gỡ liên kết khỏi hội viên/ca làm và giữ bảng địa điểm cũ phục vụ lịch sử kho.
+- **2026-10-25:** Đã gỡ tính năng quản lý thiết bị/bảo trì khỏi backend, frontend, Prisma schema và seed. Migration `backend/prisma/sql/sqlserver-remove-equipment-feature.sql` chỉ xóa hai bảng SQL Server khi chúng rỗng và không có bảng ngoài tham chiếu.
+- **2026-11-10:** Đã gỡ quản lý/chọn chi nhánh khỏi giao diện và API. Phân ca không còn gắn chi nhánh; nghiệp vụ kho đồ uống dùng một địa điểm mặc định. Migration `backend/prisma/sql/sqlserver-remove-branch-management.sql` gộp tham chiếu dữ liệu kho về địa điểm đang hoạt động đầu tiên, gỡ liên kết khỏi hội viên/ca làm và giữ bảng địa điểm cũ phục vụ lịch sử kho.
 - **2026-11-17:** Gói `SESSION_BASED` đã ngừng bán và ẩn khỏi danh mục; giữ nguyên lịch sử membership. Gói theo thời hạn ngày được giữ lại; xem chi tiết và QA trong `WORKLOG.md` (file nội bộ, chỉ ở máy local).
 
 - **ĐÃ COMMIT + PUSH (2026-09-29):** tính năng **Check-in nhận diện khuôn mặt FACE_ID (Kỳ 11 — sinh trắc học 3 đợt)** — schema `FaceEmbedding` (vector `Float[]` **dim 1024** theo model `@vladmandic/human` + `consentAt` + `imageData` **có** lưu ảnh tham chiếu data URL ở mẫu đầu tiên, dùng để lễ tân đối chiếu mặt trước khi ghi lượt tập — cả vector lẫn ảnh đều là dữ liệu cá nhân nhạy cảm nên bắt buộc consent NĐ13/2023) + enum method `FACE_ID`; backend module `faces` (enroll bắt buộc consent / tự rút lui / admin view-delete, audit `FACE_ENROLL`+`FACE_DELETE`) + `POST /checkins/face` (1:1, `FACE_MATCH_THRESHOLD=0.6`, lệch → 400) + `POST /checkins/face-scan` (1:N lễ tân, `FACE_MATCH_THRESHOLD_1N=0.7`, trượt → 404) + reports `byMethod`; FE cài `@vladmandic/human@3.3.6` (model CDN, chạy 100% client-side) + `lib/face.ts` + `components/ui/face-scanner.tsx` (anti-spoof chặn mẫu `real<0.3`) + `/member/face-registration` (consent NĐ13) + tab Khuôn mặt ở `/member/checkin` + dialog Quét khuôn mặt 1:N ở `/admin/checkins` + card trạng thái/xoá ở `/admin/members/[id]` + KPI "Check-in theo hình thức" ở `/admin/reports/attendance` + tab Chuyên cần. **Bẫy mới (chi tiết trong WORKLOG Kỳ 11):** bản server phải alias ESM bundle (`next.config.mjs` + `src/types/human-esm.d.ts` — exports map không có subpath `./dist/*`), `human.webcam.start()` trả chuỗi `"webcam error: ..."` chứ KHÔNG ném exception, mass-checkout đổi CRLF → `format:check` fail (chạy `npm run format`), shell start:dev bị cancel nhưng node child giữ port 3001. QA: smoke API **36/36** + FE 5 check PASS (build **52 routes**) + browser **6 màn 0 console error**; **chưa test camera thật** (máy QA bị deny quyền camera) — cần user quét thử bằng webcam thật. Gộp chung với Kỳ 4–10 — đã push lên `origin/main`.
@@ -156,4 +156,3 @@ Chi tiết lịch sử, quyết định, QA workflow: **WORKLOG.md** — file n�
 - **ĐÃ COMMIT + PUSH (2026-09-29):** tính năng **Check-in / Check-out / Attendance** — schema (`CheckIn` + `method`/`updatedAt`), backend modules checkins/reports (+3 endpoint), smoke test API 15/15 + QA Playwright PASS; frontend `/member/checkin`, `/member/checkins`, `/admin/checkins`, `/admin/reports/attendance`, dashboard KPI + HourlyBars, member detail tab Attendance, menu 2 phía. Gộp chung với feature membership ở trên (~34 files) — đã push lên `origin/main`.
 - Bài tập đang là dữ liệu tĩnh `frontend/src/lib/programs.ts` — tôi chọn "tạm thời vậy"; muốn chuyển backend (model `Exercise` + admin CRUD) thì hỏi lại.
 - 6 PR Dependabot chờ duyệt; cân nhắc upgrade Next 14 → 15/16 (5 lỗ audit).
-- Nếu phiên chưa nạp `opencode.jsonc` + 4 lệnh slash → nhắc tôi restart OpenCode.

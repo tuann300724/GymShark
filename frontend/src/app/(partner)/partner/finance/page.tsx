@@ -123,7 +123,7 @@ export default function AdminFacilityFinancePage() {
             Tài chính cơ sở
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Hoa hồng lượt tập và doanh thu bán nước của cơ sở.
+            Hoa hồng lượt tập và doanh thu quầy hàng của cơ sở.
           </p>
         </div>
         <ErrorState
@@ -145,7 +145,8 @@ export default function AdminFacilityFinancePage() {
           Tài chính cơ sở
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Hoa hồng từ lượt hội viên vào tập tại cơ sở và doanh thu bán nước uống.
+          Hoa hồng từ lượt hội viên vào tập tại cơ sở và doanh thu quầy hàng (nước uống, thực phẩm
+          chức năng, dinh dưỡng).
         </p>
       </div>
 
@@ -352,7 +353,7 @@ export default function AdminFacilityFinancePage() {
         <div className="flex items-center gap-2">
           <Droplets className="size-4 text-neon" />
           <h2 className="font-display text-lg font-bold uppercase tracking-tight text-chalk">
-            Bán nước uống tại quầy
+            Bán hàng tại quầy
           </h2>
         </div>
 
@@ -393,7 +394,7 @@ export default function AdminFacilityFinancePage() {
               <CardTitle className="font-display text-lg uppercase text-chalk">
                 Doanh thu 30 ngày qua
               </CardTitle>
-              <CardDescription>Doanh thu bán nước uống mỗi ngày tại quầy.</CardDescription>
+              <CardDescription>Doanh thu bán hàng mỗi ngày tại quầy.</CardDescription>
             </CardHeader>
             <CardContent>
               <BarChart

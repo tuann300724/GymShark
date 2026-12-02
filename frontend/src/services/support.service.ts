@@ -15,7 +15,7 @@ export interface SupportMessage {
   sender: { id: string; fullName: string; avatarUrl: string | null; role: string };
 }
 
-export interface SupportMemberInfo {
+interface SupportMemberInfo {
   id: string;
   code: string;
   fullName: string;
@@ -26,7 +26,7 @@ export interface SupportMemberInfo {
   activeUntil?: string | null;
 }
 
-export interface SupportPartnerInfo {
+interface SupportPartnerInfo {
   id: string;
   businessName: string;
   phone: string | null;

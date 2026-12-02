@@ -103,6 +103,16 @@ export class PaymentsController {
     return this.paymentsService.confirm(id, user, dto);
   }
 
+  @Post(':id/payos-link')
+  @Roles(Role.ADMIN, Role.MANAGER, Role.STAFF, Role.MEMBER)
+  @ApiOperation({ summary: 'Lấy/tạo mã QR payOS cho hoá đơn chuyển khoản (enabled=false nếu chưa kết nối payOS)' })
+  payosLink(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string; role: string; fullName?: string },
+  ) {
+    return this.paymentsService.payosLink(id, user);
+  }
+
   @Post(':id/check-casso')
   @Roles(Role.ADMIN, Role.MANAGER, Role.STAFF, Role.MEMBER)
   @ApiOperation({ summary: 'Đối soát tự động CASSO: poll Google Sheet → khớp GYM ... → xác nhận PAID' })

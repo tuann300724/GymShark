@@ -33,6 +33,7 @@ import {
 import { faceApi } from '@/services/face.service';
 import { getStoredUser } from '@/lib/auth';
 import type { MembershipPackage } from '@/services/types';
+import { usePayosPaymentLink, payosBank, payosQrUrl } from '@/services/payos.service';
 
 /**
  * MemberCreateDialog — luồng "làm thẻ hội viên mới" tại quầy, 3 bước:
@@ -121,7 +122,7 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
     staleTime: 5 * 60 * 1000,
   });
 
-  const { data: bankInfo } = useQuery({
+  const { data: legacyBankInfo } = useQuery({
     queryKey: ['bank-info'],
     queryFn: paymentApi.getBankInfo,
     enabled: open && paymentMethod === 'BANK_TRANSFER',
@@ -169,9 +170,15 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
     () => packages.find((p) => p.id === packageId) ?? null,
     [packages, packageId],
   );
-  const transferContent = created && card ? `GYM ${created.member.code} ${card.payment.code}` : '';
-  const qrUrl =
-    bankInfo && card?.payment
+  const legacyTransferContent =
+    created && card ? `GYM ${created.member.code} ${card.payment.code}` : '';
+  // payOS: đơn vị nhận tiền đã kết nối → QR payOS (tự xác nhận); chưa thì QR chuyển khoản cũ
+  const { link: payosLink } = usePayosPaymentLink(card?.payment?.id);
+  const bankInfo = payosLink ? payosBank(payosLink) : legacyBankInfo;
+  const transferContent = payosLink ? payosLink.description : legacyTransferContent;
+  const qrUrl = payosLink
+    ? payosQrUrl(payosLink)
+    : bankInfo && card?.payment
       ? `https://img.vietqr.io/image/${encodeURIComponent(bankInfo.shortName)}-${encodeURIComponent(bankInfo.accountNumber)}-qr_only.svg?amount=${Math.round(Number(card.payment.amount ?? selectedPackage?.price ?? 0))}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(bankInfo.accountName)}`
       : null;
   const paymentConfirmed = cardPayment?.status === 'PAID';

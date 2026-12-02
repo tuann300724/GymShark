@@ -46,7 +46,7 @@ export default function BeverageReportPage() {
   const exportExcel = () => {
     if (!data) return;
     const rows: unknown[][] = [
-      ['BÁO CÁO KINH DOANH NƯỚC UỐNG'],
+      ['BÁO CÁO KINH DOANH QUẦY HÀNG'],
       ['Từ ngày', applied.from || 'Tất cả', 'Đến ngày', applied.to || 'Hiện tại'],
       [
         'Doanh thu',
@@ -96,7 +96,7 @@ export default function BeverageReportPage() {
         </div>
       </div>
     );
-  if (isError) return <ErrorState title="Không tải được báo cáo nước uống" onRetry={refetch} />;
+  if (isError) return <ErrorState title="Không tải được báo cáo quầy hàng" onRetry={refetch} />;
 
   const summary = data?.summary;
   const max = Math.max(
@@ -157,7 +157,7 @@ export default function BeverageReportPage() {
         <div>
           <p className="meta-label">Phân tích kinh doanh</p>
           <h1 className="mt-1 font-display text-3xl font-bold uppercase text-chalk">
-            Báo cáo nước uống
+            Báo cáo quầy hàng
           </h1>
         </div>
         <Button variant="outline" onClick={exportExcel} disabled={!data}>

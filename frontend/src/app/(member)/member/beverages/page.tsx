@@ -36,10 +36,10 @@ export default function MemberBeverageHistoryPage() {
       <div>
         <p className="meta-label">Giao dịch cá nhân</p>
         <h1 className="mt-1 font-display text-3xl font-bold uppercase text-chalk">
-          Lịch sử mua nước
+          Lịch sử mua hàng tại quầy
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Chỉ hiển thị hóa đơn nước uống thuộc tài khoản hội viên của bạn.
+          Hóa đơn mua nước uống, thực phẩm chức năng và thực phẩm dinh dưỡng tại quầy của bạn.
         </p>
       </div>
       <Card>
@@ -59,7 +59,7 @@ export default function MemberBeverageHistoryPage() {
           ) : !sales?.length ? (
             <EmptyState
               icon={CupSoda}
-              title="Chưa có hóa đơn nước uống"
+              title="Chưa có hóa đơn mua hàng"
               description="Các giao dịch tại quầy đã thanh toán sẽ xuất hiện tại đây."
             />
           ) : (

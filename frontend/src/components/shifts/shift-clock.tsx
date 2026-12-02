@@ -37,7 +37,7 @@ function errorMessage(err: unknown, fallback: string) {
 }
 
 /** Ca hiện tại của nhân viên đối tác + vào ca / ra ca */
-export function useMyShift(enabled = true) {
+function useMyShift(enabled = true) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const now = useNow();
@@ -189,5 +189,56 @@ export function HeaderShiftClock() {
     >
       <Timer className="size-3.5 text-neon" /> Ca {fmtTime(next!.startAt)}
     </Link>
+  );
+}
+
+/**
+ * Nhân viên phòng gym đối tác phải "Vào ca" mới thao tác tại quầy (check-in, bán nước).
+ * Chủ đối tác / admin / lễ tân hệ thống: required = false, không bị chặn.
+ */
+export function useShiftGate() {
+  const isPartnerArea = useIsPartnerArea();
+  const [isStaff, setIsStaff] = useState(false);
+  useEffect(() => setIsStaff(Boolean(getStoredUser()?.partnerStaff)), []);
+  const required = isPartnerArea && isStaff;
+  const shift = useMyShift(required);
+  const blocked = required && (shift.query.isLoading || !shift.active);
+  return { required, blocked, shift };
+}
+
+/** Thông báo + nút vào ca nhanh, hiện ở đầu trang thao tác tại quầy khi nhân viên chưa vào ca */
+export function ShiftRequiredNotice({ gate }: { gate: ReturnType<typeof useShiftGate> }) {
+  if (!gate.required || !gate.blocked || gate.shift.query.isLoading) return null;
+  const { next, nextCanClockIn, clockIn } = gate.shift;
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-danger/40 bg-danger/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-start gap-3">
+        <Timer className="mt-0.5 size-5 shrink-0 text-danger" />
+        <div>
+          <p className="text-sm font-semibold text-chalk">Bạn chưa vào ca làm</p>
+          <p className="mt-0.5 text-xs text-muted">
+            {next
+              ? `Ca kế tiếp: ${next.title} (${fmtTime(next.startAt)} – ${fmtTime(next.endAt)}). Vào ca để check-in hội viên và bán hàng.`
+              : 'Hôm nay bạn chưa có ca nào đang mở. Liên hệ chủ phòng gym để được xếp ca.'}
+          </p>
+        </div>
+      </div>
+      {next && nextCanClockIn ? (
+        <Button
+          size="sm"
+          className="shrink-0"
+          isLoading={clockIn.isPending}
+          onClick={() => clockIn.mutate(next.id)}
+        >
+          <LogIn className="size-4" /> Vào ca ngay
+        </Button>
+      ) : (
+        <Link href="/partner/shifts" className="shrink-0">
+          <Button size="sm" variant="outline">
+            Xem ca làm của tôi
+          </Button>
+        </Link>
+      )}
+    </div>
   );
 }

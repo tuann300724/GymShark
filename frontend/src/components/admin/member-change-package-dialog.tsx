@@ -18,6 +18,7 @@ import {
   type ChangePackageResult,
 } from '@/services/admin-member.service';
 import type { MembershipPackage } from '@/services/types';
+import { usePayosPaymentLink, payosBank, payosQrUrl } from '@/services/payos.service';
 
 interface CurrentMembership {
   id: string;
@@ -75,7 +76,7 @@ export function MemberChangePackageDialog({
   }, [open, currentMembership.id]);
 
   const {
-    data: bankInfo,
+    data: legacyBankInfo,
     isLoading: bankInfoLoading,
     isError: bankInfoError,
   } = useQuery({
@@ -102,9 +103,15 @@ export function MemberChangePackageDialog({
     retry: 1,
   });
 
-  const transferContent = changeResult?.payment && `GYM ${memberCode} ${changeResult.payment.code}`;
-  const qrUrl =
-    bankInfo && changeResult?.payment && transferContent
+  const legacyTransferContent =
+    changeResult?.payment && `GYM ${memberCode} ${changeResult.payment.code}`;
+  // payOS: đơn vị nhận tiền đã kết nối → QR payOS (tự xác nhận); chưa thì QR chuyển khoản cũ
+  const { link: payosLink } = usePayosPaymentLink(changeResult?.payment?.id);
+  const bankInfo = payosLink ? payosBank(payosLink) : legacyBankInfo;
+  const transferContent = payosLink ? payosLink.description : legacyTransferContent;
+  const qrUrl = payosLink
+    ? payosQrUrl(payosLink)
+    : bankInfo && changeResult?.payment && transferContent
       ? `https://img.vietqr.io/image/${encodeURIComponent(bankInfo.shortName)}-${encodeURIComponent(bankInfo.accountNumber)}-qr_only.svg?amount=${Math.round(Number(changeResult.payment.amount))}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(bankInfo.accountName)}`
       : null;
 

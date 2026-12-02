@@ -73,7 +73,7 @@ const LINKS = [
   },
   {
     href: '/partner/beverages',
-    title: 'Quầy nước',
+    title: 'Quầy hàng',
     description: 'Quản lý mặt hàng, tồn kho và bán hàng.',
     icon: PackagePlus,
   },

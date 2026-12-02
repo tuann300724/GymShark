@@ -205,15 +205,15 @@ npm run start:dev
 ```
 
 **Database mới, rỗng:** chỉ trong database mới tạo và còn rỗng, đồng bộ schema bằng
-`npx prisma db push`, chạy `backend/prisma/sqlserver-optional-unique-indexes.sql` trong SSMS,
+`npx prisma db push`, chạy `backend/prisma/sql/sqlserver-optional-unique-indexes.sql` trong SSMS,
 rồi nạp dữ liệu mẫu bằng `npm run prisma:seed`.
 
 **Database `gym_db` hiện có dữ liệu:** không chạy `prisma db push`, không seed lại và không
 drop/recreate database. Sao lưu và khôi phục sang database thử nghiệm trước, sau đó chạy toàn bộ
-`backend/prisma/sqlserver-gymdb-preserve-migration.sql` trong SSMS để thêm schema ứng dụng và
+`backend/prisma/sql/sqlserver-gymdb-preserve-migration.sql` trong SSMS để thêm schema ứng dụng và
 backfill dữ liệu legacy theo mapping có kiểm tra. Script giữ nguyên bảng/cột legacy, nhưng chỉ
 áp dụng lên `gym_db` thật sau khi bản sao đã kiểm thử và có bản backup xác minh được.
-`backend/prisma/sqlserver-membership-package-link.sql` là script cũ, không thay thế migration đầy đủ.
+`backend/prisma/sql/sqlserver-membership-package-link.sql` là script cũ, không thay thế migration đầy đủ.
 
 Kiểm tra:
 

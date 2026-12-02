@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { formatCurrency } from '@/lib/utils';
+import { usePayosPaymentLink, payosBank, payosQrUrl } from '@/services/payos.service';
 
 /** Phương thức thanh toán hội viên tự chọn: tiền mặt tại quầy hoặc chuyển khoản */
 const PAYMENT_METHODS = [
@@ -60,7 +61,7 @@ export default function RegisterMembershipPage() {
   const [successPayment, setSuccessPayment] = useState<any>(null);
   const [copied, setCopied] = useState('');
 
-  const { data: bankInfo } = useQuery({
+  const { data: legacyBankInfo } = useQuery({
     queryKey: ['bank-info'],
     queryFn: paymentApi.getBankInfo,
     staleTime: 10 * 60 * 1000,
@@ -138,7 +139,9 @@ export default function RegisterMembershipPage() {
   }, [paymentConfirmed, paymentId, queryClient, router, toast]);
 
   const memberCode = me?.member?.code || '';
-  const transferContent = `GYM ${memberCode} ${successPayment?.payment?.code || ''}`.trim();
+  const legacyTransferContent = `GYM ${memberCode} ${successPayment?.payment?.code || ''}`.trim();
+  // Gọi hook trước các nhánh return sớm
+  const { link: payosLink } = usePayosPaymentLink(successPayment?.payment?.id);
 
   if (pkgLoading) {
     return (
@@ -165,8 +168,12 @@ export default function RegisterMembershipPage() {
   const pkg = selectedPackage;
   const originalPrice = parseFloat(pkg.price) || 0;
   const finalPrice = originalPrice;
-  const qrUrl =
-    bankInfo && successPayment?.payment
+  // payOS: đơn vị nhận tiền đã kết nối → QR payOS (tự xác nhận); chưa thì QR chuyển khoản cũ
+  const bankInfo = payosLink ? payosBank(payosLink) : legacyBankInfo;
+  const transferContent = payosLink ? payosLink.description : legacyTransferContent;
+  const qrUrl = payosLink
+    ? payosQrUrl(payosLink)
+    : bankInfo && successPayment?.payment
       ? `https://img.vietqr.io/image/${encodeURIComponent(bankInfo.shortName)}-${encodeURIComponent(bankInfo.accountNumber)}-qr_only.svg?amount=${Math.round(Number(successPayment.payment.amount || finalPrice))}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(bankInfo.accountName)}`
       : null;
 

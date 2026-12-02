@@ -175,14 +175,14 @@ export const AUDIT_ACTION_META: Record<string, { label: string; variant: BadgeVa
   SCHEDULE_COMPLETE: { label: 'Hoàn thành buổi tập', variant: 'success' },
   SCHEDULE_DELETE: { label: 'Xóa buổi tập', variant: 'destructive' },
 
-  // Kinh doanh nước uống
-  BEVERAGE_PRODUCT_CREATE: { label: 'Tạo sản phẩm nước uống', variant: 'success' },
-  BEVERAGE_PRODUCT_UPDATE: { label: 'Cập nhật sản phẩm nước uống', variant: 'default' },
-  BEVERAGE_PRODUCT_DEACTIVATE: { label: 'Ngừng kinh doanh nước uống', variant: 'warning' },
-  BEVERAGE_IMPORT_CREATE: { label: 'Tạo phiếu nhập nước uống', variant: 'info' },
-  BEVERAGE_IMPORT_RECEIVE: { label: 'Xác nhận nhập nước uống', variant: 'success' },
-  BEVERAGE_SALE_COMPLETE: { label: 'Thanh toán hóa đơn nước uống', variant: 'success' },
-  BEVERAGE_STOCK_ADJUST: { label: 'Điều chỉnh tồn kho nước uống', variant: 'warning' },
+  // Kinh doanh quầy hàng (nước uống, TPCN, dinh dưỡng)
+  BEVERAGE_PRODUCT_CREATE: { label: 'Tạo sản phẩm quầy hàng', variant: 'success' },
+  BEVERAGE_PRODUCT_UPDATE: { label: 'Cập nhật sản phẩm quầy hàng', variant: 'default' },
+  BEVERAGE_PRODUCT_DEACTIVATE: { label: 'Ngừng kinh doanh sản phẩm', variant: 'warning' },
+  BEVERAGE_IMPORT_CREATE: { label: 'Tạo phiếu nhập kho', variant: 'info' },
+  BEVERAGE_IMPORT_RECEIVE: { label: 'Xác nhận nhập kho', variant: 'success' },
+  BEVERAGE_SALE_COMPLETE: { label: 'Thanh toán hóa đơn quầy hàng', variant: 'success' },
+  BEVERAGE_STOCK_ADJUST: { label: 'Điều chỉnh tồn kho quầy hàng', variant: 'warning' },
 
   // Thư viện thực phẩm
   FOOD_CREATE: { label: 'Tạo thực phẩm', variant: 'success' },
@@ -223,10 +223,10 @@ export const AUDIT_ENTITY_LABEL: Record<string, string> = {
   Trainer: 'Huấn luyện viên',
   TrainingSchedule: 'Buổi tập',
   Face: 'Sinh trắc học',
-  BeverageProduct: 'Sản phẩm nước uống',
-  BeverageImport: 'Phiếu nhập nước uống',
-  BeverageSale: 'Hóa đơn nước uống',
-  BeverageStockMovement: 'Biến động kho nước uống',
+  BeverageProduct: 'Sản phẩm quầy hàng',
+  BeverageImport: 'Phiếu nhập kho',
+  BeverageSale: 'Hóa đơn quầy hàng',
+  BeverageStockMovement: 'Biến động kho quầy hàng',
   Food: 'Thực phẩm',
 };
 

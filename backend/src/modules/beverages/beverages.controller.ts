@@ -150,6 +150,15 @@ export class BeveragesController {
     return this.beveragesService.createSale(dto, actor);
   }
 
+  @Post("sales/payos-link")
+  @Roles(Role.ADMIN, Role.MANAGER, Role.STAFF)
+  @ApiOperation({
+    summary: "Tạo/lấy mã QR payOS cho giỏ hàng bán nước (enabled=false nếu chưa kết nối payOS)",
+  })
+  payosLinkForSale(@Body() dto: CompleteBeverageSaleDto, @CurrentUser() actor: BeverageActor) {
+    return this.beveragesService.payosLinkForSale(dto, actor);
+  }
+
   @Post("sales/verify-transfer")
   @Roles(Role.ADMIN, Role.MANAGER, Role.STAFF)
   @ApiOperation({

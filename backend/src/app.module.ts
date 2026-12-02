@@ -25,14 +25,12 @@ import { MemberModule } from "./modules/member/member.module";
 import { AuditLogsModule } from "./modules/audit-logs/audit-logs.module";
 import { MailModule } from "./modules/mail/mail.module";
 import { FoodsModule } from "./modules/foods/foods.module";
-import { MealPlansModule } from "./modules/meal-plans/meal-plans.module";
 import { ChatModule } from "./modules/chat/chat.module";
 import { ExercisesModule } from "./modules/exercises/exercises.module";
 import { ProgramsModule } from "./modules/programs/programs.module";
 import { ClassBookingsModule } from "./modules/class-bookings/class-bookings.module";
 import { BodyMetricsModule } from "./modules/body-metrics/body-metrics.module";
 import { CassoModule } from "./modules/casso/casso.module";
-import { EquipmentModule } from "./modules/equipment/equipment.module";
 import { BeveragesModule } from "./modules/beverages/beverages.module";
 import { PartnersModule } from "./modules/partners/partners.module";
 import { TrainerReviewsModule } from "./modules/trainer-reviews/trainer-reviews.module";
@@ -60,7 +58,6 @@ import { RealtimeMutationInterceptor } from "./common/interceptors/realtime-muta
     // EventEmitter nội bộ: gửi email nền (hóa đơn, thông báo...) không chặn API
     EventEmitterModule.forRoot(),
     PrismaModule,
-    EquipmentModule,
     MailModule,
     HealthModule,
     AuthModule,
@@ -83,7 +80,6 @@ import { RealtimeMutationInterceptor } from "./common/interceptors/realtime-muta
     AuditLogsModule,
     FoodsModule,
     ChatModule,
-    MealPlansModule,
     CassoModule,
     ExercisesModule,
     ProgramsModule,

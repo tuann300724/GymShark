@@ -37,7 +37,10 @@ import { RejectPaymentDto } from "./dto/reject-payment.dto";
 import { RefundPaymentDto } from "./dto/refund-payment.dto";
 import { PaymentListQueryDto } from "./dto/payment-list-query.dto";
 import { CassoService } from "../casso/casso.service";
+import { PayosService } from "../payos/payos.service";
+import type { PayosPaymentLink } from "@prisma/client";
 import { BANK_INFO } from "./bank-info";
+import { shiftUpcomingMemberships } from "../../common/utils/package-change";
 import { MAIL_EVENTS } from "../mail/mail.events";
 import { NotificationsService } from "../notifications/notifications.service";
 import { MailService } from "../mail/mail.service";
@@ -55,12 +58,15 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   private readonly cassoPollIntervalMs: number;
   private cassoPollTimer?: NodeJS.Timeout;
   private cassoReconcileRunning = false;
+  private payosPollTimer?: NodeJS.Timeout;
+  private payosReconcileRunning = false;
 
   constructor(
     private prisma: PrismaService,
     private gatewayService: PaymentGatewayService,
     private auditService: AuditService,
     private cassoService: CassoService,
+    private payos: PayosService,
     private configService: ConfigService,
     private eventEmitter: EventEmitter2,
     private notificationsService: NotificationsService,
@@ -81,6 +87,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit() {
+    // payOS: tự hỏi trạng thái link đang chờ (dự phòng khi webhook không gọi tới được, vd localhost)
+    this.payosPollTimer = setInterval(() => void this.reconcilePayosPayments(), 10_000);
     if (!this.cassoAutoReconcile) return;
     if (!this.configService.get<string>("CASSO_SHEET_URL")?.trim()) {
       this.logger.warn(
@@ -101,6 +109,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy() {
     if (this.cassoPollTimer) clearInterval(this.cassoPollTimer);
+    if (this.payosPollTimer) clearInterval(this.payosPollTimer);
   }
 
   private async reconcilePendingCassoPayments() {
@@ -382,10 +391,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     }
 
     // STAFF chỉ xác nhận được phương thức xác nhận thủ công (CASH / BANK_TRANSFER)
-    const gateway = this.gatewayService.getGateway(
-      payment.method as Exclude<PaymentMethod, "CREDIT_CARD">,
-    );
-    if (actor?.role === Role.STAFF && !gateway.manualConfirmation) {
+    const gateway = this.gatewayService.findGateway(payment.method);
+    if (actor?.role === Role.STAFF && !gateway?.manualConfirmation) {
       throw new ForbiddenException(
         "Nhân viên chỉ xác nhận được thanh toán Tiền mặt / Chuyển khoản",
       );
@@ -472,6 +479,15 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
               : {}),
           },
         });
+        // Gói đã gia hạn trước phải nối tiếp sau gói mới đổi
+        if (packageChange) {
+          await shiftUpcomingMemberships(
+            tx,
+            payment.memberId,
+            activatedMembership.id,
+            activatedMembership.endDate,
+          );
+        }
       }
 
       await tx.invoice.updateMany({
@@ -676,7 +692,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   async verifyCasso(id: string, actor: Actor | null, forceRefresh = false) {
     const payment = await this.prisma.payment.findUnique({
       where: { id },
-      include: { member: { select: { id: true, code: true, fullName: true } } },
+      include: {
+        member: { select: { id: true, code: true, fullName: true, ownerPartnerId: true } },
+      },
     });
     if (!payment)
       throw new NotFoundException("Không tìm thấy giao dịch thanh toán");
@@ -730,6 +748,25 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException(
         "Đối soát tự động chỉ hỗ trợ phương thức Chuyển khoản / MoMo",
       );
+    }
+
+    // payOS: hoá đơn đã có QR payOS → hỏi trạng thái payOS thay vì đọc CASSO
+    const payosLink = await this.payos.findLink("PAYMENT", id);
+    if (payosLink) {
+      const fresh = await this.payos.refresh(payosLink);
+      if (fresh.status === "PAID") return this.confirmFromPayos(fresh, actor);
+      return {
+        matched: false,
+        status: payment.status,
+        message: "Chưa nhận được thanh toán qua payOS. Hệ thống tự kiểm tra lại sau vài giây.",
+      };
+    }
+    if (await this.payos.isEnabled(payment.member.ownerPartnerId ?? null)) {
+      return {
+        matched: false,
+        status: payment.status,
+        message: "Hoá đơn chưa có mã QR payOS — mở lại trang thanh toán để tạo mã.",
+      };
     }
 
     const rows = await this.cassoService.poll(forceRefresh);
@@ -1080,5 +1117,134 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       ...BANK_INFO,
       gateways: this.gatewayService.listGateways(),
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // payOS — QR động + tự xác nhận thanh toán
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Lấy (hoặc tạo) mã QR payOS cho hoá đơn chuyển khoản đang chờ.
+   * Hội viên của phòng gym đối tác dùng kênh payOS của đối tác; còn lại dùng kênh Gym Master.
+   * Trả { enabled: false } khi chủ thể chưa kết nối payOS → FE hiển thị QR chuyển khoản cũ.
+   */
+  async payosLink(id: string, actor: Actor) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id },
+      include: {
+        member: { select: { code: true, fullName: true, ownerPartnerId: true, userId: true } },
+      },
+    });
+    if (!payment) throw new NotFoundException("Không tìm thấy giao dịch thanh toán");
+    if (actor.role === Role.MEMBER) {
+      if (!payment.member.userId || payment.member.userId.toLowerCase() !== actor.id.toLowerCase()) {
+        throw new NotFoundException("Không tìm thấy giao dịch thanh toán");
+      }
+    } else {
+      await this.assertPaymentScope(actor, payment.member.ownerPartnerId);
+    }
+    const owner = payment.member.ownerPartnerId ?? null;
+    if (payment.status !== PaymentStatus.PENDING) {
+      const link = await this.payos.findLink("PAYMENT", id);
+      return link
+        ? { ...this.payos.view(link), paymentStatus: payment.status }
+        : { enabled: await this.payos.isEnabled(owner), paymentStatus: payment.status };
+    }
+    if (payment.method !== PaymentMethod.BANK_TRANSFER) {
+      return { enabled: false, paymentStatus: payment.status, reason: "NOT_BANK_TRANSFER" };
+    }
+    const link = await this.payos.ensureLink({
+      owner,
+      targetType: "PAYMENT",
+      targetId: id,
+      amount: Number(payment.amount),
+      description: `${payment.member.code} ${payment.code}`,
+      returnPath: actor.role === Role.MEMBER ? `/member/payments/${id}` : `/admin/payments/${id}`,
+      buyerName: payment.member.fullName,
+    });
+    if (!link) return { enabled: false, paymentStatus: payment.status };
+    return { ...this.payos.view(link), paymentStatus: payment.status };
+  }
+
+  /** Link payOS đã PAID → xác nhận hoá đơn (dùng chung cho webhook, kiểm tra tay và vòng tự đối soát). */
+  async confirmFromPayos(link: PayosPaymentLink, actor: Actor | null) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: link.targetId },
+      select: { id: true, status: true, notes: true },
+    });
+    if (!payment) throw new NotFoundException("Không tìm thấy giao dịch thanh toán");
+    if (payment.status !== PaymentStatus.PENDING) {
+      return {
+        matched: true,
+        alreadyPaid: true,
+        status: payment.status,
+        message: "Giao dịch đã được xác nhận thành công trước đó",
+      };
+    }
+    // Giao dịch tạo tại quầy: ghi nhận dưới tên nhân viên đã tạo
+    const staffPos = payment.notes?.match(/\[STAFF_POS:([0-9a-f-]{36})(?::[0-9a-f-]{36})?\]/i);
+    const confirmActor: Actor | null = staffPos ? { id: staffPos[1], role: Role.STAFF } : actor;
+    const transactionRef = `PAYOS-${link.reference || link.orderCode.toString()}`;
+    try {
+      const confirmed = await this.confirm(payment.id, confirmActor, {
+        transactionRef,
+        note: `Tự xác nhận qua payOS (mã đơn ${link.orderCode.toString()})`,
+      });
+      return {
+        matched: true,
+        status: "PAID",
+        message: "Thanh toán thành công — payOS đã xác nhận giao dịch",
+        transactionRef,
+        amount: Number(link.amount),
+        confirmed,
+      };
+    } catch (error) {
+      const current = await this.prisma.payment.findUnique({ where: { id: payment.id }, select: { status: true } });
+      if (current?.status !== PaymentStatus.PAID) throw error;
+      return {
+        matched: true,
+        alreadyPaid: true,
+        status: current.status,
+        message: "Giao dịch đã được xác nhận thành công trước đó",
+      };
+    }
+  }
+
+  /** Vòng tự đối soát payOS: link còn chờ → hỏi payOS; link đã PAID mà hoá đơn chưa xác nhận → xác nhận. */
+  private async reconcilePayosPayments() {
+    if (this.payosReconcileRunning) return;
+    this.payosReconcileRunning = true;
+    try {
+      const now = new Date();
+      const links = await this.prisma.payosPaymentLink.findMany({
+        where: {
+          targetType: "PAYMENT",
+          OR: [
+            { status: "PENDING", expiresAt: { gt: now }, createdAt: { gt: new Date(now.getTime() - 86_400_000) } },
+            { status: "PAID", paidAt: { gt: new Date(now.getTime() - 86_400_000) } },
+          ],
+        },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      });
+      for (const link of links) {
+        try {
+          const fresh = link.status === "PENDING" ? await this.payos.refresh(link) : link;
+          if (fresh.status !== "PAID") continue;
+          const payment = await this.prisma.payment.findUnique({
+            where: { id: fresh.targetId },
+            select: { status: true },
+          });
+          if (payment?.status === PaymentStatus.PENDING) {
+            await this.confirmFromPayos(fresh, null);
+            this.logger.log(`payOS tự xác nhận hoá đơn ${fresh.targetId}`);
+          }
+        } catch (e: any) {
+          this.logger.warn(`payOS đối soát ${link.orderCode.toString()}: ${e?.message ?? e}`);
+        }
+      }
+    } finally {
+      this.payosReconcileRunning = false;
+    }
   }
 }

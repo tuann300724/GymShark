@@ -191,11 +191,14 @@ const GRID: LngLat[] = (() => {
   return out;
 })();
 
+/** Gom cơ sở theo thành phố (không có thì theo khoảng cách) — mỗi cụm một nhãn. */
 function clusterBranches(branches: MapBranch[]) {
   const clusters: { lng: number; lat: number; names: string[]; area?: string | null }[] = [];
   for (const b of branches) {
-    const hit = clusters.find(
-      (c) => Math.abs(c.lat - b.latitude) < 0.35 && Math.abs(c.lng - b.longitude) < 0.35,
+    const hit = clusters.find((c) =>
+      b.area && c.area
+        ? c.area === b.area
+        : Math.abs(c.lat - b.latitude) < 0.35 && Math.abs(c.lng - b.longitude) < 0.35,
     );
     if (hit) {
       hit.names.push(b.name);
@@ -205,9 +208,69 @@ function clusterBranches(branches: MapBranch[]) {
   }
   return clusters.map((c) => ({
     ...c,
-    label:
-      c.names.length === 1 ? c.names[0] : `${c.area ? `${c.area} · ` : ''}${c.names.length} cơ sở`,
+    label: c.area
+      ? c.names.length > 1
+        ? `${c.area} · ${c.names.length}`
+        : c.area
+      : c.names.length === 1
+        ? c.names[0]
+        : `${c.names.length} cơ sở`,
   }));
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.w + 4 && a.x + a.w + 4 > b.x && a.y < b.y + b.h + 3 && a.y + a.h + 3 > b.y;
+
+/**
+ * Đặt nhãn tránh đè nhau: thử lần lượt bên phải/trái cột sáng, dịch lên/xuống từng nấc;
+ * hết chỗ thì giữ vị trí ít đè nhất. Nhãn được nối với đỉnh cột bằng đường dẫn.
+ */
+function placeLabels(
+  anchors: { x: number; y: number; w: number }[],
+  bounds: { w: number; h: number },
+  blocked: Box[] = [],
+): Box[] {
+  const H = 24;
+  // Vùng bị che (thẻ nổi đè lên bản đồ) coi như đã có nhãn — nhãn mới tránh ra
+  const placed: Box[] = [...blocked];
+  const order = anchors.map((_, i) => i).sort((a, b) => anchors[a].y - anchors[b].y);
+  const result: Box[] = new Array(anchors.length);
+  for (const i of order) {
+    const a = anchors[i];
+    const w = a.w;
+    const candidates: Box[] = [];
+    for (const step of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
+      const y = a.y - 12 + step * (H + 4);
+      candidates.push({ x: a.x + 12, y, w, h: H }, { x: a.x - 12 - w, y, w, h: H });
+    }
+    // Vẫn kín chỗ thì thử lệch xa hơn theo chiều ngang (đường dẫn dài hơn một chút)
+    for (const step of [0, 1, -1, 2, -2]) {
+      const y = a.y - 12 + step * (H + 4);
+      for (const dx of [60, 120]) {
+        candidates.push({ x: a.x + 12 + dx, y, w, h: H }, { x: a.x - 12 - w - dx, y, w, h: H });
+      }
+    }
+    // Bản kéo vào trong khung của từng vị trí — dùng khi hai bên cột đều tràn mép (màn hẹp)
+    const clampX = (x: number) => Math.min(Math.max(2, x), bounds.w - 2 - w);
+    candidates.push(...candidates.map((b) => ({ ...b, x: clampX(b.x) })));
+    const inside = (b: Box) =>
+      b.x >= 2 && b.y >= 2 && b.x + b.w <= bounds.w - 2 && b.y + b.h <= bounds.h - 2;
+    const best =
+      candidates.find((b) => inside(b) && !placed.some((p) => overlaps(b, p))) ??
+      // Hết chỗ trống: chọn vị trí trong khung, không nằm dưới thẻ nổi, ít chồng nhãn nhất
+      candidates
+        .filter((b) => inside(b) && !blocked.some((p) => overlaps(b, p)))
+        .sort(
+          (b1, b2) =>
+            placed.filter((p) => overlaps(b1, p)).length -
+            placed.filter((p) => overlaps(b2, p)).length,
+        )[0] ??
+      candidates[0];
+    placed.push(best);
+    result[i] = best;
+  }
+  return result;
 }
 
 function readRgb(style: CSSStyleDeclaration, name: string, fallback: string) {
@@ -443,7 +506,8 @@ export function VietnamMap3D({
         ctx.fillText(city.name, p.x + 6, p.y + 3);
       }
 
-      // Cụm cơ sở: vòng sóng, cột sáng, hạt bay lên, nhãn
+      // Cụm cơ sở: vòng sóng, cột sáng, hạt bay lên; nhãn vẽ sau cùng để tránh đè nhau
+      const labelAnchors: { x: number; y: number; w: number; text: string }[] = [];
       clusters.forEach((c, index) => {
         const pillar = (1.6 + Math.min(c.names.length, 6) * 0.35) * ease;
         for (let w = 0; w < 3; w++) {
@@ -489,30 +553,53 @@ export function VietnamMap3D({
         ctx.arc(base.x, base.y, 4, 0, Math.PI * 2);
         ctx.fill();
 
-        // Nhãn dạng thẻ ở đỉnh cột
         if (ease > 0.6) {
           ctx.font = `700 12px ${font}`;
-          const text = c.label;
-          const tw = ctx.measureText(text).width;
-          const bx = top.x + 10;
-          const by = top.y - 12;
-          ctx.fillStyle = `rgba(${colors.surface},0.92)`;
+          labelAnchors.push({
+            x: top.x,
+            y: top.y,
+            w: ctx.measureText(c.label).width + 18,
+            text: c.label,
+          });
+        }
+      });
+
+      // Nhãn dạng thẻ — đặt so le để không chồng lên nhau, nối về đỉnh cột
+      if (labelAnchors.length) {
+        // Phần tử đánh dấu data-map-avoid (thẻ nổi trên bản đồ) → vùng nhãn không được đặt vào
+        const canvasRect = canvas.getBoundingClientRect();
+        const blocked: Box[] = [];
+        document.querySelectorAll<HTMLElement>('[data-map-avoid]').forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (!r.width || !r.height) return;
+          blocked.push({
+            x: r.left - canvasRect.left,
+            y: r.top - canvasRect.top,
+            w: r.width,
+            h: r.height,
+          });
+        });
+        const boxes = placeLabels(labelAnchors, { w: width, h: height }, blocked);
+        ctx.font = `700 12px ${font}`;
+        ctx.textAlign = 'left';
+        labelAnchors.forEach((a, i) => {
+          const b = boxes[i];
+          const leftSide = b.x + b.w / 2 < a.x;
           ctx.strokeStyle = `rgba(${colors.neon},0.55)`;
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.roundRect(bx, by, tw + 18, 24, 6);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(leftSide ? b.x + b.w : b.x, b.y + b.h / 2);
+          ctx.stroke();
+          ctx.fillStyle = `rgba(${colors.surface},0.92)`;
+          ctx.beginPath();
+          ctx.roundRect(b.x, b.y, b.w, b.h, 6);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = `rgba(${colors.chalk},1)`;
-          ctx.textAlign = 'left';
-          ctx.fillText(text, bx + 9, by + 16);
-          ctx.strokeStyle = `rgba(${colors.neon},0.55)`;
-          ctx.beginPath();
-          ctx.moveTo(top.x, top.y);
-          ctx.lineTo(bx, by + 12);
-          ctx.stroke();
-        }
-      });
+          ctx.fillText(a.text, b.x + 9, b.y + 16);
+        });
+      }
     };
 
     const loop = () => {

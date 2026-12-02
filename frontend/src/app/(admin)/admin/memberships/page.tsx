@@ -354,6 +354,7 @@ export default function MembershipsPage() {
   const changeTypeLabel: Record<string, string> = {
     CANCEL_REFUND: 'Chấm dứt / hoàn tiền',
     FREEZE: 'Bảo lưu',
+    PACKAGE_DOWNGRADE: 'Hạ gói / hoàn chênh lệch',
   };
   const changeStatusLabel: Record<string, string> = {
     REQUESTED: 'Chờ đề xuất mức hoàn',
@@ -436,6 +437,7 @@ export default function MembershipsPage() {
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-chalk">
                       {changeTypeLabel[request.type]} · {request.membership?.package?.name}
+                      {request.targetPackage ? ` → ${request.targetPackage.name}` : ''}
                     </p>
                     <p className="mt-1 text-xs text-muted">
                       {request.member?.fullName} ({request.member?.code})
@@ -773,6 +775,52 @@ export default function MembershipsPage() {
                 </p>
               )}
             </div>
+
+            {changeTarget.type === 'PACKAGE_DOWNGRADE' && (
+              <div className="space-y-1.5 rounded-xl border border-line bg-surface p-4 text-xs">
+                <p className="font-semibold text-chalk">Bảng tính hạ gói</p>
+                <div className="flex justify-between gap-3 text-muted">
+                  <span>Giá trị còn lại gói cũ</span>
+                  <span className="font-semibold text-chalk">
+                    {formatCurrency(changeTarget.creditAmount ?? 0)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3 text-muted">
+                  <span>Gói mới · {changeTarget.targetPackage?.name || '—'}</span>
+                  <span className="font-semibold text-chalk">
+                    − {formatCurrency(changeTarget.targetPackagePrice ?? 0)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3 border-t border-line pt-1.5">
+                  <span className="font-semibold text-chalk">Hoàn cho hội viên</span>
+                  <span className="font-bold text-neon">
+                    {formatCurrency(changeTarget.proposedRefundAmount ?? 0)}
+                  </span>
+                </div>
+                {changeTarget.proposedRefundReason && (
+                  <p className="pt-1 text-muted">{changeTarget.proposedRefundReason}</p>
+                )}
+                {changeTarget.bankAccountNumber && (
+                  <div className="mt-2 rounded-lg border border-neon/30 bg-neon/5 p-3">
+                    <p className="mb-1 font-semibold text-chalk">Tài khoản nhận hoàn</p>
+                    <p className="text-muted">
+                      Ngân hàng: <b className="text-chalk">{changeTarget.bankName}</b>
+                    </p>
+                    <p className="text-muted">
+                      Số tài khoản:{' '}
+                      <b className="font-mono text-chalk">{changeTarget.bankAccountNumber}</b>
+                    </p>
+                    <p className="text-muted">
+                      Chủ tài khoản: <b className="text-chalk">{changeTarget.bankAccountName}</b>
+                    </p>
+                  </div>
+                )}
+                <p className="pt-1 text-muted">
+                  Phê duyệt sẽ kích hoạt gói mới ngay và kết thúc gói cũ; sau khi chuyển khoản, bấm
+                  &quot;Ghi nhận đã chi&quot; kèm mã giao dịch.
+                </p>
+              </div>
+            )}
 
             {changeTarget.status === 'REQUESTED' && changeTarget.type === 'CANCEL_REFUND' && (
               <>

@@ -1,10 +1,13 @@
 import apiClient from '@/lib/axios';
+import type { PayosLinkResult } from '@/services/payos.service';
+import type { ProductGroup } from '@/lib/product-groups';
 
 export interface BeverageProduct {
   id: string;
   code: string;
   name: string;
   category: string | null;
+  productGroup?: ProductGroup;
   brand: string | null;
   unit: string;
   volumeMl: number | null;
@@ -29,6 +32,7 @@ export interface BeverageStock {
   productCode: string;
   productName: string;
   category: string | null;
+  productGroup?: ProductGroup;
   unit: string;
   minStock: number;
   stockQuantity: number;
@@ -172,6 +176,7 @@ export interface BeverageReport {
 export interface BeverageFilters {
   productId?: string;
   category?: string;
+  productGroup?: ProductGroup;
   search?: string;
   from?: string;
   to?: string;
@@ -260,6 +265,12 @@ export const beverageApi = {
 
   createSale: async (payload: BeverageSalePayload): Promise<BeverageSale> => {
     const res = await apiClient.post<BeverageSale>('/beverages/sales', payload);
+    return res.data;
+  },
+
+  /** QR payOS cho giỏ chuyển khoản ({ enabled: false } nếu đơn vị bán chưa kết nối payOS) */
+  payosLink: async (payload: BeverageSalePayload): Promise<PayosLinkResult> => {
+    const res = await apiClient.post<PayosLinkResult>('/beverages/sales/payos-link', payload);
     return res.data;
   },
 

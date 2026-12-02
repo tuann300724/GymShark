@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { MEMBERSHIP_STATUS_META } from '@/lib/status';
+import { PackageChangeDialog } from '@/components/member/package-change-dialog';
 
 const PAYMENT_METHODS = [
   { value: 'CASH', label: 'Tiền mặt', desc: 'Thanh toán tại quầy lễ tân' },
@@ -52,6 +53,7 @@ export default function MemberMembershipPage() {
   const [changeType, setChangeType] = useState<'CANCEL_REFUND' | 'FREEZE'>('CANCEL_REFUND');
   const [changeReason, setChangeReason] = useState('');
   const [freezeDays, setFreezeDays] = useState('14');
+  const [packageChangeOpen, setPackageChangeOpen] = useState(false);
 
   const { data: membershipData, isLoading } = useQuery({
     queryKey: ['member-memberships'],
@@ -90,6 +92,7 @@ export default function MemberMembershipPage() {
   const changeTypeLabel: Record<string, string> = {
     CANCEL_REFUND: 'Chấm dứt hợp đồng và xem xét hoàn tiền',
     FREEZE: 'Bảo lưu hợp đồng',
+    PACKAGE_DOWNGRADE: 'Hạ gói & hoàn chênh lệch',
   };
   const changeStatusLabel: Record<string, string> = {
     REQUESTED: 'Chờ quản lý đề xuất',
@@ -313,6 +316,42 @@ export default function MemberMembershipPage() {
               </div>
             </div>
           )}
+          {pending && (
+            <div className="flex flex-col gap-3 rounded-xl border border-neon/40 bg-neon/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <Wallet className="mt-0.5 size-5 shrink-0 text-neon" />
+                <div>
+                  <p className="text-sm font-semibold text-chalk">
+                    Gói {pending.package?.name || 'tập'} đang chờ thanh toán
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Cần thanh toán{' '}
+                    <b className="text-neon">
+                      {formatCurrency(
+                        pending.payments?.find((p) => p.status === 'PENDING')?.amount ??
+                          pending.finalAmount ??
+                          0,
+                      )}
+                    </b>
+                    . Gói mới kích hoạt ngay khi thanh toán được xác nhận.
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 gap-2">
+                {pendingPaymentId && (
+                  <Link href={`/member/payments/${pendingPaymentId}`}>
+                    <Button size="sm">Thanh toán ngay</Button>
+                  </Link>
+                )}
+                {pendingPaymentId && (
+                  <Button variant="outline" size="sm" onClick={() => setCancelOpen(true)}>
+                    Hủy
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
           {current.freezeStartedAt &&
             current.freezeEndsAt &&
             new Date(current.freezeEndsAt).getTime() >= Date.now() && (
@@ -378,6 +417,22 @@ export default function MemberMembershipPage() {
                   <Button onClick={openRenew}>
                     <RefreshCw className="size-4" />
                     Gia hạn
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!!currentChange || !!pending}
+                    title={
+                      pending
+                        ? 'Đang có hoá đơn chờ thanh toán'
+                        : currentChange
+                          ? 'Gói đang có yêu cầu thay đổi chưa hoàn tất'
+                          : undefined
+                    }
+                    onClick={() => setPackageChangeOpen(true)}
+                  >
+                    <ArrowRightLeft className="size-3.5" />
+                    Nâng / hạ gói
                   </Button>
                   <Button
                     variant="ghost"
@@ -523,7 +578,14 @@ export default function MemberMembershipPage() {
                     <p className="text-sm font-semibold text-chalk">
                       {changeTypeLabel[request.type]} ·{' '}
                       {request.membership?.package?.name || 'Gói tập'}
+                      {request.targetPackage ? ` → ${request.targetPackage.name}` : ''}
                     </p>
+                    {request.type === 'PACKAGE_DOWNGRADE' && request.bankAccountNumber && (
+                      <p className="mt-1 text-xs text-muted">
+                        Nhận hoàn: {request.bankName} · {request.bankAccountNumber} ·{' '}
+                        {request.bankAccountName}
+                      </p>
+                    )}
                     <p className="mt-1 text-xs text-muted">
                       {changeStatusLabel[request.status] || request.status}
                       {request.freezeDays ? ` · ${request.freezeDays} ngày` : ''}
@@ -581,32 +643,31 @@ export default function MemberMembershipPage() {
         open={renewOpen}
         onClose={() => setRenewOpen(false)}
         title="Gia hạn gói tập"
-        description="Chọn gói gia hạn và phương thức thanh toán (demo)."
+        description="Gia hạn đúng gói bạn đang tập. Muốn đổi sang gói khác, dùng nút “Nâng / hạ gói”."
       >
         <div className="space-y-5">
-          {packages && packages.length > 0 && (
+          {current && (
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">
-                Chọn gói
+                Gói gia hạn
               </p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {packages.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setSelectedPackageId(p.id)}
-                    className={`rounded-xl border p-3 text-left transition-colors ${
-                      selectedPackageId === p.id
-                        ? 'border-neon bg-neon/10'
-                        : 'border-line hover:border-neon/40'
-                    }`}
-                  >
-                    <p className="line-clamp-1 text-xs font-semibold text-chalk">{p.name}</p>
-                    <p className="mt-1 text-sm font-bold text-neon">{formatCurrency(p.price)}</p>
-                    <p className="text-[10px] text-muted">{p.durationDays} ngày</p>
-                  </button>
-                ))}
-              </div>
+              {(() => {
+                const pkg = packages?.find((p) => p.id === current.packageId) || current.package;
+                return (
+                  <div className="rounded-xl border border-neon bg-neon/10 p-4">
+                    <p className="text-sm font-semibold text-chalk">
+                      {pkg?.name || current.package?.name || 'Gói tập'}
+                    </p>
+                    <p className="mt-1 font-display text-xl font-bold text-neon">
+                      {formatCurrency(pkg?.price ?? current.price)}
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted">
+                      {pkg?.durationDays ? `${pkg.durationDays} ngày · ` : ''}Bắt đầu nối tiếp sau{' '}
+                      {formatDate(upcoming?.endDate || current.endDate)}
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -728,6 +789,13 @@ export default function MemberMembershipPage() {
           </div>
         </div>
       </Dialog>
+
+      <PackageChangeDialog
+        open={packageChangeOpen}
+        onClose={() => setPackageChangeOpen(false)}
+        packages={packages || []}
+        currentPackageId={current?.packageId}
+      />
 
       {/* Cancel pending request dialog */}
       <Dialog

@@ -56,7 +56,7 @@ const matchPrefix = (pathname: string, prefix: string) =>
  * Các trang trong khu /partner. Trang dùng chung (hội viên, gói, thanh toán...) tái dùng
  * component của /admin — backend tự gói dữ liệu theo ownerPartnerId / partnerId.
  */
-export const PARTNER_PATH_PREFIXES = [
+const PARTNER_PATH_PREFIXES = [
   '/partner/dashboard',
   '/partner/partnership',
   '/partner/messages',
@@ -72,13 +72,16 @@ export const PARTNER_PATH_PREFIXES = [
   '/partner/shifts',
   '/partner/beverages',
   '/partner/finance',
+  '/partner/payos',
   '/partner/payments',
   '/partner/reports/revenue',
+  '/partner/reports/beverages',
 ] as const;
 
 /** Trang trong /admin mà STAFF không vào được */
 const STAFF_RESTRICTED_ADMIN_PREFIXES = [
   '/admin/partner-leads',
+  '/admin/payos',
   // Duyệt hồ sơ PT tự do — chỉ ADMIN/MANAGER
   '/admin/trainer-applications',
   // Đối soát / chi trả buổi PT — chỉ ADMIN/MANAGER

@@ -27,6 +27,8 @@ const PARTNER_ALLOWED: PartnerRule[] = [
   { method: 'DELETE', pattern: /^\/beverages(\/.*)?$/ },
   // Thông tin chuyển khoản cho POS nước uống
   { method: 'GET', pattern: /^\/payments\/bank-info$/ },
+  // QR payOS (tiền vào tài khoản payOS của chính đối tác) + kiểm tra trạng thái giao dịch
+  { method: 'POST', pattern: /^\/payments\/[^/]+\/(payos-link|check-casso)$/ },
   // Tổng hợp hoa hồng của chính đối tác (không chứa dữ liệu hội viên)
   { method: 'GET', pattern: /^\/partners\/me\/commission$/ },
 

@@ -25,7 +25,7 @@ import {
   ClipboardCheck,
   ScrollText,
   UtensilsCrossed,
-  Droplets,
+  Store,
   Building2,
   ClipboardList,
   ShoppingCart,
@@ -100,6 +100,7 @@ const adminNavigationSections: NavSection[] = [
     items: [
       { name: 'Hóa đơn & Thu phí', href: '/admin/payments', icon: Receipt },
       { name: 'Báo cáo doanh thu', href: '/admin/reports/revenue', icon: BarChart3 },
+      { name: 'Thanh toán payOS', href: '/admin/payos', icon: QrCode },
     ],
   },
   {
@@ -144,13 +145,13 @@ const partnerNavigationSections: NavSection[] = [
     ],
   },
   {
-    title: 'Kinh doanh nước uống',
+    title: 'Quầy hàng & dinh dưỡng',
     items: [
-      { name: 'Dashboard nước uống', href: '/partner/beverages', icon: Droplets },
-      { name: 'Sản phẩm nước uống', href: '/partner/beverages/products', icon: Package },
-      { name: 'Nhập kho nước uống', href: '/partner/beverages/imports', icon: ClipboardList },
-      { name: 'Bán nước tại quầy', href: '/partner/beverages/pos', icon: ShoppingCart },
-      { name: 'Tồn kho nước uống', href: '/partner/beverages/stock', icon: Boxes },
+      { name: 'Dashboard quầy hàng', href: '/partner/beverages', icon: Store },
+      { name: 'Sản phẩm quầy hàng', href: '/partner/beverages/products', icon: Package },
+      { name: 'Nhập kho', href: '/partner/beverages/imports', icon: ClipboardList },
+      { name: 'Bán hàng tại quầy', href: '/partner/beverages/pos', icon: ShoppingCart },
+      { name: 'Tồn kho', href: '/partner/beverages/stock', icon: Boxes },
     ],
   },
   {
@@ -159,6 +160,7 @@ const partnerNavigationSections: NavSection[] = [
       { name: 'Tài chính cơ sở', href: '/partner/finance', icon: Wallet },
       { name: 'Hóa đơn & Thu phí', href: '/partner/payments', icon: Receipt },
       { name: 'Báo cáo doanh thu', href: '/partner/reports/revenue', icon: BarChart3 },
+      { name: 'Thanh toán payOS', href: '/partner/payos', icon: QrCode },
     ],
   },
 ];
@@ -178,7 +180,10 @@ export function getVisibleAdminItems(
     const partnerStaff = Boolean(getStoredUser()?.partnerStaff);
     return (
       section.items
-        .filter((item) => !(partnerStaff && item.href === '/partner/staff'))
+        .filter(
+          (item) =>
+            !(partnerStaff && (item.href === '/partner/staff' || item.href === '/partner/payos')),
+        )
         // Nhân viên thấy cùng trang ca làm nhưng ở chế độ "Ca làm của tôi"
         .map((item) =>
           partnerStaff && item.href === '/partner/shifts'

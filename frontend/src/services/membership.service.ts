@@ -69,4 +69,56 @@ export const membershipApi = {
     const res = await apiClient.post(`/membership-changes/${requestId}/decline`);
     return res.data;
   },
+
+  /** Báo giá nâng/hạ gói theo phần gói hiện tại chưa dùng */
+  quotePackageChange: async (packageId: string) => {
+    const res = await apiClient.get('/membership-changes/package-quote', {
+      params: { packageId },
+    });
+    return res.data as PackageChangeQuote;
+  },
+
+  requestPackageChange: async (payload: {
+    packageId: string;
+    reason?: string;
+    bankName?: string;
+    bankAccountNumber?: string;
+    bankAccountName?: string;
+  }) => {
+    const res = await apiClient.post('/membership-changes/package-change', payload);
+    return res.data as {
+      kind: 'UPGRADE' | 'DOWNGRADE';
+      message: string;
+      payment?: { id: string; code: string; amount: number };
+    };
+  },
 };
+
+interface PackageChangeQuote {
+  current: {
+    id: string;
+    packageName: string;
+    packageType: string;
+    startDate: string;
+    endDate: string;
+  };
+  target: {
+    id: string;
+    name: string;
+    type: string;
+    durationDays: number;
+    visitLimit: number | null;
+    price: number;
+  };
+  basis: 'VISITS' | 'DAYS';
+  used: number;
+  total: number;
+  remaining: number;
+  paidAmount: number;
+  creditAmount: number;
+  newPackagePrice: number;
+  difference: number;
+  amountToPay: number;
+  refundAmount: number;
+  direction: 'UPGRADE' | 'DOWNGRADE';
+}

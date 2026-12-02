@@ -34,7 +34,7 @@ const TRAINER_VISUALS = [
 ] as const;
 
 /** Chọn ảnh nền phù hợp với chuyên môn; fallback ổn định theo id khi không khớp từ khóa. */
-export function getTrainerVisual(specialization: string, id: string) {
+function getTrainerVisual(specialization: string, id: string) {
   const value = specialization.toLowerCase();
   const keywordMap: Array<[RegExp, number]> = [
     [/cardio|giảm mỡ/, 0],

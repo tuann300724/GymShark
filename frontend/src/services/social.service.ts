@@ -12,7 +12,7 @@ export interface SocialAuthor {
   role: string;
 }
 
-export interface SocialReactionSummary {
+interface SocialReactionSummary {
   type: SocialReactionType;
   count: number;
 }

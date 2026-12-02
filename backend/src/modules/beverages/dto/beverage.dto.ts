@@ -1,4 +1,7 @@
 import { Transform, Type } from "class-transformer";
+
+export const PRODUCT_GROUPS = ["BEVERAGE", "SUPPLEMENT", "NUTRITION"] as const;
+export type ProductGroup = (typeof PRODUCT_GROUPS)[number];
 import {
   ArrayMinSize,
   IsArray,
@@ -30,6 +33,11 @@ export class BeverageProductDto {
   @Matches(/\S/)
   @MaxLength(255)
   name: string;
+
+  /** Nhóm hàng: BEVERAGE nước uống | SUPPLEMENT thực phẩm chức năng | NUTRITION thực phẩm dinh dưỡng */
+  @IsOptional()
+  @IsIn(PRODUCT_GROUPS)
+  productGroup?: ProductGroup;
 
   @IsOptional()
   @IsString()
@@ -107,6 +115,11 @@ export class UpdateBeverageProductDto {
   @Matches(/\S/)
   @MaxLength(255)
   name?: string;
+
+  /** Nhóm hàng: BEVERAGE nước uống | SUPPLEMENT thực phẩm chức năng | NUTRITION thực phẩm dinh dưỡng */
+  @IsOptional()
+  @IsIn(PRODUCT_GROUPS)
+  productGroup?: ProductGroup;
 
   @IsOptional()
   @IsString()
@@ -292,6 +305,11 @@ export class BeverageQueryDto {
   @IsOptional()
   @IsUUID()
   productId?: string;
+
+  /** Nhóm hàng: BEVERAGE nước uống | SUPPLEMENT thực phẩm chức năng | NUTRITION thực phẩm dinh dưỡng */
+  @IsOptional()
+  @IsIn(PRODUCT_GROUPS)
+  productGroup?: ProductGroup;
 
   @IsOptional()
   @IsString()
