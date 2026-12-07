@@ -10,13 +10,12 @@ DECLARE @Targets TABLE (
 
 INSERT INTO @Targets (TableName, ColumnName, IndexName)
 VALUES
-  ('Room', 'code', 'Room_code_key'),
   ('User', 'phone', 'User_phone_key'),
   ('User', 'providerId', 'User_providerId_key'),
   ('Member', 'userId', 'Member_userId_key'),
   ('Payment', 'transactionRef', 'Payment_transactionRef_key'),
-  ('Invoice', 'paymentId', 'Invoice_paymentId_key'),
-  ('Equipment', 'serialNumber', 'Equipment_serialNumber_key');
+  ('Member', 'referralCode', 'Member_referralCode_key'),
+  ('Invoice', 'paymentId', 'Invoice_paymentId_key');
 
 DECLARE @TableName sysname;
 DECLARE @ColumnName sysname;
@@ -91,7 +90,9 @@ BEGIN
     SET @Sql =
       N'CREATE UNIQUE NONCLUSTERED INDEX ' + QUOTENAME(@IndexName)
       + N' ON ' + @QualifiedTable + N' (' + QUOTENAME(@ColumnName) + N')'
-      + N' WHERE ' + QUOTENAME(@ColumnName) + N' IS NOT NULL';
+      + N' WHERE ' + QUOTENAME(@ColumnName) + N' IS NOT NULL'
+      -- Form có thể gửi số điện thoại rỗng
+      + CASE WHEN @ColumnName = N'phone' THEN N' AND [phone] <> N''''' ELSE N'' END;
     EXEC sys.sp_executesql @Sql;
   END;
 

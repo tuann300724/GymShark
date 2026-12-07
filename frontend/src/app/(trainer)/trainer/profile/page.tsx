@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -419,17 +420,13 @@ export default function TrainerProfilePage() {
             rows={4}
           />
           <div className="rounded-xl border border-neon/30 bg-neon/5 p-4">
-            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted">
-              <Wallet className="size-4 text-neon" /> Phí kèm riêng (VNĐ / buổi)
+            <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted">
+              <Wallet className="size-4 text-neon" /> Phí kèm riêng mỗi buổi
             </p>
-            <Input
-              className="mt-2"
-              type="number"
-              min={0}
-              max={1000000000}
+            <MoneyInput
               value={form.hourlyRate}
-              onChange={(e) => setForm({ ...form, hourlyRate: e.target.value })}
-              placeholder="Ví dụ: 350000"
+              onValueChange={(value) => setForm({ ...form, hourlyRate: value })}
+              placeholder="Ví dụ: 350.000"
             />
             <p className="mt-2 text-xs text-muted">
               Hội viên xem giá này trên hồ sơ công khai và nhắn tin trực tiếp để đặt lịch. Để trống

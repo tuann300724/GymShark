@@ -16,6 +16,10 @@ const humanEsm = path.join(path.dirname(require.resolve('@vladmandic/human')), '
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Bản demo (npm run demo) build ra thư mục riêng để không làm hỏng cache của `npm run dev`
+  distDir: process.env.NEXT_DIST_DIR || '.next',
+  // Dev: giữ trang đã biên dịch trong 1 giờ (mặc định chỉ 5 trang / 1 phút) để quay lại không phải chờ
+  onDemandEntries: { maxInactiveAge: 60 * 60 * 1000, pagesBufferLength: 25 },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },

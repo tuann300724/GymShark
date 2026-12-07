@@ -34,6 +34,12 @@ import { faceApi } from '@/services/face.service';
 import { getStoredUser } from '@/lib/auth';
 import type { MembershipPackage } from '@/services/types';
 import { usePayosPaymentLink, payosBank, payosQrUrl } from '@/services/payos.service';
+import {
+  CounterBankPanel,
+  CounterConfirmButton,
+  CounterTransferNotice,
+  useCounterPayos,
+} from '@/components/payos/counter-transfer';
 
 /**
  * MemberCreateDialog — luồng "làm thẻ hội viên mới" tại quầy, 3 bước:
@@ -57,7 +63,6 @@ const STEPS: { step: Step; label: string }[] = [
 const PAYMENT_METHODS = [
   { value: 'CASH', label: 'Tiền mặt' },
   { value: 'BANK_TRANSFER', label: 'Chuyển khoản' },
-  { value: 'MOMO', label: 'MoMo' },
 ];
 
 const EMPTY_FORM = {
@@ -108,9 +113,15 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
   const [consent, setConsent] = useState(false);
   const [faceError, setFaceError] = useState('');
 
-  // Thu tiền tại quầy chỉ áp dụng cho phương thức xác nhận thủ công
-  const isManualMethod = paymentMethod === 'CASH' || paymentMethod === 'BANK_TRANSFER';
-  const payNowBlocked = payNow && !isManualMethod;
+  const counterPayos = useCounterPayos(open && paymentMethod === 'BANK_TRANSFER');
+  // payOS: đơn vị nhận tiền đã kết nối → QR payOS (tự xác nhận)
+  const {
+    link: payosLink,
+    counterBank,
+    loading: payosLoading,
+  } = usePayosPaymentLink(card?.payment?.id);
+  // Phòng gym chưa có payOS → nhận chuyển khoản tại quầy, nhân viên tự xác nhận
+  const partnerManual = isPartner && !payosLoading && !payosLink;
 
   const { data: packages = [] } = useQuery({
     queryKey: ['membership-packages'],
@@ -129,10 +140,10 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
     staleTime: 10 * 60 * 1000,
   });
 
-  const { data: cardPayment } = useQuery({
+  const { data: cardPayment, refetch: refetchCardPayment } = useQuery({
     queryKey: ['admin-payment-detail', card?.payment.id],
     queryFn: async () => {
-      await paymentApi.checkCasso(card!.payment.id);
+      if (!partnerManual) await paymentApi.checkCasso(card!.payment.id);
       return paymentApi.getPayment(card!.payment.id);
     },
     enabled: open && step >= 3 && paymentMethod === 'BANK_TRANSFER' && !!card?.payment.id,
@@ -172,8 +183,6 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
   );
   const legacyTransferContent =
     created && card ? `GYM ${created.member.code} ${card.payment.code}` : '';
-  // payOS: đơn vị nhận tiền đã kết nối → QR payOS (tự xác nhận); chưa thì QR chuyển khoản cũ
-  const { link: payosLink } = usePayosPaymentLink(card?.payment?.id);
   const bankInfo = payosLink ? payosBank(payosLink) : legacyBankInfo;
   const transferContent = payosLink ? payosLink.description : legacyTransferContent;
   const qrUrl = payosLink
@@ -182,11 +191,6 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
       ? `https://img.vietqr.io/image/${encodeURIComponent(bankInfo.shortName)}-${encodeURIComponent(bankInfo.accountNumber)}-qr_only.svg?amount=${Math.round(Number(card.payment.amount ?? selectedPackage?.price ?? 0))}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(bankInfo.accountName)}`
       : null;
   const paymentConfirmed = cardPayment?.status === 'PAID';
-
-  // Thu tiền tại quầy với ví điện tử là bất khả thi (nhân viên không xác nhận được) → tự đổi về chờ
-  useEffect(() => {
-    if (payNowBlocked) setPayNow(false);
-  }, [payNowBlocked]);
 
   useEffect(() => {
     if (cardPayment?.status !== 'PAID') return;
@@ -487,15 +491,7 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
               Thanh toán tại quầy
             </p>
             {paymentMethod === 'BANK_TRANSFER' ? (
-              <div className="rounded-sm border border-neon/70 bg-neon/10 p-3">
-                <span className="flex items-center gap-1.5 text-xs font-bold text-chalk">
-                  <Landmark className="size-3.5 text-neon" /> Chuyển khoản bằng QR
-                </span>
-                <span className="mt-1 block text-[11px] text-muted">
-                  Thẻ chờ xác nhận. Hệ thống tự kích hoạt sau khi nhận được đúng số tiền và nội
-                  dung.
-                </span>
-              </div>
+              <CounterTransferNotice payos={counterPayos} />
             ) : (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
@@ -530,11 +526,6 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
                 </button>
               </div>
             )}
-            {!isManualMethod && (
-              <p className="text-[11px] text-muted">
-                Ví điện tử không thể thu tiền tại quầy — đã tự chuyển sang chế độ chờ xác nhận.
-              </p>
-            )}
             {paymentMethod === 'BANK_TRANSFER' && (
               <p className="text-[11px] text-muted">
                 Nội dung chuyển khoản sẽ được tạo cùng mã hoá đơn sau khi đăng ký thẻ.
@@ -559,7 +550,13 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
             </div>
           )}
 
-          {paymentMethod === 'BANK_TRANSFER' && card && qrUrl && bankInfo ? (
+          {card && partnerManual ? (
+            <CounterBankPanel
+              bank={counterBank}
+              amount={Number(card.payment.amount ?? 0)}
+              content={transferContent}
+            />
+          ) : card && !payosLoading && qrUrl && bankInfo ? (
             <div className="rounded-xl border border-dashed border-line p-4 text-center sm:p-5">
               <div className="mb-3 flex items-center justify-center gap-2 text-xs font-semibold text-chalk">
                 <Landmark className="size-4 text-neon" />
@@ -609,6 +606,12 @@ export function MemberCreateDialog({ open, onClose, onCreated }: Props) {
             <div className="rounded-lg border border-line bg-surface p-3 text-sm text-muted">
               Đang tải thông tin thanh toán...
             </div>
+          )}
+          {card && !payosLoading && !payosLink && !paymentConfirmed && (
+            <CounterConfirmButton
+              paymentId={card.payment.id}
+              onSettled={() => void refetchCardPayment()}
+            />
           )}
         </div>
       );

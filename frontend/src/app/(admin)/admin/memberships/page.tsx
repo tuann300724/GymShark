@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -862,13 +863,10 @@ export default function MembershipsPage() {
                             value={effectivePtUsedSessions}
                             onChange={(e) => setPtUsedSessions(e.target.value)}
                           />
-                          <Input
-                            label="Giá trị mỗi buổi (VND)"
-                            type="number"
-                            min={0}
-                            step="0.01"
+                          <MoneyInput
+                            label="Giá trị mỗi buổi"
                             value={ptSessionValue}
-                            onChange={(e) => setPtSessionValue(e.target.value)}
+                            onValueChange={(value) => setPtSessionValue(value)}
                           />
                         </div>
 
@@ -927,14 +925,11 @@ export default function MembershipsPage() {
                     )}
                   </div>
                 )}
-                <Input
-                  label="Số tiền đề xuất (VND)"
-                  type="number"
-                  min={0}
-                  step="0.01"
+                <MoneyInput
+                  label="Số tiền đề xuất"
                   value={refundAmount}
                   placeholder="Để trống để hệ thống tự tính theo chính sách"
-                  onChange={(e) => setRefundAmount(e.target.value)}
+                  onValueChange={(value) => setRefundAmount(value)}
                 />
                 <p className="text-xs text-muted">
                   Hệ thống tính phần thời gian chưa sử dụng và quota PT còn lại; không vượt quá

@@ -731,7 +731,7 @@ export class MemberService {
         title: "Yêu cầu thanh toán mới cần xác nhận 💳",
         content: `Hội viên ${member.fullName} (${member.code}) vừa gửi yêu cầu ${
           ctx.via === "staff" ? "đăng ký tại quầy" : "đăng ký"
-        } gói ${pkg.name} — mã ${paymentCode}, số tiền ${Number(final).toLocaleString("vi-VN")}đ. Vào /admin/payments để xác nhận.`,
+        } gói ${pkg.name} — mã ${paymentCode}, số tiền ${Number(final).toLocaleString("vi-VN")} VND. Vào /admin/payments để xác nhận.`,
         link: "/admin/payments",
         referenceType: "PAYMENT_REQUEST",
         referenceId: result.payment.id,
@@ -884,7 +884,7 @@ export class MemberService {
         type: "PAYMENT",
         aboutMemberId: member.id,
         title: "Yêu cầu gia hạn gói mới cần xác nhận 💳",
-        content: `Hội viên ${member.fullName} (${member.code}) vừa gửi yêu cầu gia hạn gói ${pkg.name} — mã ${paymentCode}, số tiền ${Number(final).toLocaleString("vi-VN")}đ. Vào /admin/payments để xác nhận.`,
+        content: `Hội viên ${member.fullName} (${member.code}) vừa gửi yêu cầu gia hạn gói ${pkg.name} — mã ${paymentCode}, số tiền ${Number(final).toLocaleString("vi-VN")} VND. Vào /admin/payments để xác nhận.`,
         link: "/admin/payments",
         referenceType: "PAYMENT_REQUEST",
         referenceId: result.payment.id,

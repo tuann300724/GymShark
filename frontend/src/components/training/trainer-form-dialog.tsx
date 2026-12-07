@@ -2,13 +2,14 @@
 
 import { usePathname } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
@@ -58,6 +59,7 @@ export function TrainerFormDialog({ open, onClose, onSaved, editing }: TrainerFo
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     formState: { errors },
@@ -248,13 +250,20 @@ export function TrainerFormDialog({ open, onClose, onSaved, editing }: TrainerFo
               error={errors.certification?.message}
               {...register('certification')}
             />
-            <Input
-              label="Phí kèm riêng (VND/buổi)"
-              type="number"
-              min={0}
-              placeholder="350000"
-              error={errors.hourlyRate?.message}
-              {...register('hourlyRate')}
+            <Controller
+              control={control}
+              name="hourlyRate"
+              render={({ field: { value, onChange, onBlur, name } }) => (
+                <MoneyInput
+                  label="Phí kèm riêng mỗi buổi"
+                  placeholder="350.000"
+                  error={errors.hourlyRate?.message}
+                  name={name}
+                  value={value}
+                  onValueChange={onChange}
+                  onBlur={onBlur}
+                />
+              )}
             />
             {!isPartnerArea && (
               <Input

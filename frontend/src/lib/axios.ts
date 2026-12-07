@@ -39,8 +39,13 @@ apiClient.interceptors.response.use(
     const url = response.config.url || '';
     const isWrite = ['post', 'put', 'patch', 'delete'].includes(method || '');
     const isSessionRequest = /(?:^|\/)auth\/(login|refresh|logout)(?:\/|$)/i.test(url);
+    // POST chỉ để hỏi mã QR / trạng thái thanh toán: không phải thay đổi dữ liệu. Nếu phát sự kiện,
+    // mọi query tải lại → gọi lại chính POST này → lặp vô hạn. Chỉ phát khi vừa xác nhận được tiền.
+    const isPaymentPoll =
+      /\/(payos-link|verify-transfer)$/.test(url) ||
+      (/\/check-casso$/.test(url) && !(response.data?.matched && !response.data?.alreadyPaid));
 
-    if (isWrite && !isSessionRequest && typeof window !== 'undefined') {
+    if (isWrite && !isSessionRequest && !isPaymentPoll && typeof window !== 'undefined') {
       window.dispatchEvent(new Event('gym:mutation-complete'));
     }
 

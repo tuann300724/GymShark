@@ -27,6 +27,12 @@ export class RealtimeMutationInterceptor implements NestInterceptor {
         : "unknown";
     if (/\/auth\/(login|refresh|logout)$/i.test(resource)) return next.handle();
 
+    // POST chỉ hỏi mã QR / trạng thái thanh toán (màn hình chờ gọi liên tục). Nếu báo thay đổi thì mọi
+    // trình duyệt tải lại dữ liệu rồi gọi lại chính POST này → lặp vô hạn. Chỉ báo khi vừa nhận được tiền.
+    const isPaymentPoll = /\/(payos-link|check-casso|verify-transfer)$/i.test(resource);
+    const justPaid = (body: any) =>
+      /\/check-casso$/i.test(resource) && body?.matched && !body?.alreadyPaid;
+
     let emitted = false;
     const emitMutation = () => {
       if (emitted) return;
@@ -40,8 +46,12 @@ export class RealtimeMutationInterceptor implements NestInterceptor {
 
     return next.handle().pipe(
       tap({
-        next: emitMutation,
-        complete: emitMutation,
+        next: (body) => {
+          if (!isPaymentPoll || justPaid(body)) emitMutation();
+        },
+        complete: () => {
+          if (!isPaymentPoll) emitMutation();
+        },
       }),
     );
   }

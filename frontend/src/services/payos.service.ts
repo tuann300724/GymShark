@@ -19,8 +19,21 @@ export interface PayosLink {
   paymentStatus?: string;
 }
 
+/** Tài khoản của phòng gym đối tác, dùng nhận chuyển khoản tại quầy khi chưa có payOS. */
+export interface CounterBank {
+  bankCode: string;
+  accountNumber: string;
+  accountName: string | null;
+}
+
 export type PayosLinkResult =
-  PayosLink | { enabled: false; paymentStatus?: string; reason?: string };
+  | PayosLink
+  | {
+      enabled: false;
+      paymentStatus?: string;
+      reason?: string;
+      counterBank?: CounterBank | null;
+    };
 
 export interface PayosChannelStatus {
   connected: boolean;
@@ -99,6 +112,7 @@ export function usePayosPaymentLink(paymentId: string | undefined | null, enable
   });
   return {
     link: query.data?.enabled ? (query.data as PayosLink) : null,
+    counterBank: (query.data && 'counterBank' in query.data && query.data.counterBank) || null,
     loading: query.isLoading && Boolean(paymentId) && enabled,
   };
 }

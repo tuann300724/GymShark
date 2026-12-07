@@ -76,6 +76,20 @@ export class PayosService {
     return Boolean(await this.getChannel(owner));
   }
 
+  /** Tài khoản ngân hàng đối tác đã khai báo (null nếu chưa có) — để nhận chuyển khoản tại quầy. */
+  async counterBank(partnerId: string) {
+    const bank = await this.prisma.partner.findUnique({
+      where: { id: partnerId },
+      select: { bankCode: true, bankAccountNumber: true, bankAccountName: true },
+    });
+    if (!bank?.bankCode || !bank.bankAccountNumber) return null;
+    return {
+      bankCode: bank.bankCode,
+      accountNumber: bank.bankAccountNumber,
+      accountName: bank.bankAccountName,
+    };
+  }
+
   /** Bản ghi kênh trong DB; Gym Master dùng biến môi trường thì tạo bản ghi đại diện để gắn link. */
   private async channelRecord(owner: PayosOwner, creds: PayosCredentials, channel: PayosChannel | null) {
     if (channel) return channel;
@@ -260,7 +274,7 @@ export class PayosService {
     const found = await this.getChannel(input.owner);
     if (!found) return null;
     const amount = Math.round(input.amount);
-    if (amount < 1000) throw new BadRequestException("Số tiền thanh toán qua payOS tối thiểu 1.000đ");
+    if (amount < 1000) throw new BadRequestException("Số tiền thanh toán qua payOS tối thiểu 1.000 VND");
     const channel = await this.channelRecord(input.owner, found.creds, found.channel);
 
     const now = new Date();

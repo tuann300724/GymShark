@@ -95,7 +95,7 @@ export const NEXT_STEP: Partial<Record<PartnerLeadStatus, StepAction>> = {
     icon: MessageSquareText,
     checklist: ['Gửi báo giá và điều khoản hợp tác', 'Hẹn lịch khảo sát cơ sở / demo hệ thống'],
     noteLabel: 'Nội dung tư vấn',
-    notePlaceholder: 'VD: Đã gửi báo giá 799.000đ/tháng, hẹn khảo sát thứ 6.',
+    notePlaceholder: 'VD: Đã gửi báo giá 799.000 VND/tháng, hẹn khảo sát thứ 6.',
     noteRequired: false,
   },
   CONSULTING: {

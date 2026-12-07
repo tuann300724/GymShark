@@ -19,6 +19,12 @@ import {
 } from '@/services/admin-member.service';
 import type { MembershipPackage } from '@/services/types';
 import { usePayosPaymentLink, payosBank, payosQrUrl } from '@/services/payos.service';
+import {
+  CounterBankPanel,
+  CounterConfirmButton,
+  CounterTransferNotice,
+  useCounterPayos,
+} from '@/components/payos/counter-transfer';
 
 interface CurrentMembership {
   id: string;
@@ -75,6 +81,16 @@ export function MemberChangePackageDialog({
     setChangeResult(null);
   }, [open, currentMembership.id]);
 
+  const counterPayos = useCounterPayos(open && paymentMethod === 'BANK_TRANSFER');
+  // payOS: đơn vị nhận tiền đã kết nối → QR payOS (tự xác nhận)
+  const {
+    link: payosLink,
+    counterBank,
+    loading: payosLoading,
+  } = usePayosPaymentLink(changeResult?.payment?.id);
+  // Phòng gym chưa có payOS → nhận chuyển khoản tại quầy, nhân viên tự xác nhận
+  const partnerManual = counterPayos.isPartner && !payosLoading && !payosLink;
+
   const {
     data: legacyBankInfo,
     isLoading: bankInfoLoading,
@@ -94,10 +110,14 @@ export function MemberChangePackageDialog({
   } = useQuery({
     queryKey: ['change-package-payment', changeResult?.payment?.id],
     queryFn: async () => {
-      await paymentApi.checkCasso(changeResult!.payment!.id);
+      if (!partnerManual) await paymentApi.checkCasso(changeResult!.payment!.id);
       return paymentApi.getPayment(changeResult!.payment!.id);
     },
-    enabled: open && !changeResult?.activated && changeResult?.payment?.method === 'BANK_TRANSFER',
+    enabled:
+      open &&
+      !payosLoading &&
+      !changeResult?.activated &&
+      changeResult?.payment?.method === 'BANK_TRANSFER',
     refetchInterval: (query) => (query.state.data?.status === 'PENDING' ? 3000 : false),
     refetchIntervalInBackground: true,
     retry: 1,
@@ -105,8 +125,6 @@ export function MemberChangePackageDialog({
 
   const legacyTransferContent =
     changeResult?.payment && `GYM ${memberCode} ${changeResult.payment.code}`;
-  // payOS: đơn vị nhận tiền đã kết nối → QR payOS (tự xác nhận); chưa thì QR chuyển khoản cũ
-  const { link: payosLink } = usePayosPaymentLink(changeResult?.payment?.id);
   const bankInfo = payosLink ? payosBank(payosLink) : legacyBankInfo;
   const transferContent = payosLink ? payosLink.description : legacyTransferContent;
   const qrUrl = payosLink
@@ -193,8 +211,8 @@ export function MemberChangePackageDialog({
         onClose();
       } else if (result.payment?.method === 'BANK_TRANSFER') {
         toast.success(
-          'Đã tạo thanh toán QR',
-          `Quét mã hoặc chuyển khoản ${formatCurrency(String(result.priceToPay))}. CASSO sẽ tự đối soát khi tiền vào.`,
+          'Đã tạo hóa đơn chuyển khoản',
+          `Hội viên chuyển khoản ${formatCurrency(String(result.priceToPay))} để kích hoạt gói mới.`,
         );
       } else {
         toast.success(
@@ -313,9 +331,12 @@ export function MemberChangePackageDialog({
                     { value: 'BANK_TRANSFER', label: 'Chuyển khoản' },
                   ]}
                 />
+                {paymentMethod === 'BANK_TRANSFER' && !changeResult?.payment && (
+                  <CounterTransferNotice payos={counterPayos} result="kích hoạt gói mới" />
+                )}
                 <p className="text-xs leading-relaxed text-muted">
-                  Gói hiện tại tiếp tục có hiệu lực. Gói mới bắt đầu sau khi nhân viên xác nhận hóa
-                  đơn thanh toán.
+                  Gói hiện tại tiếp tục có hiệu lực. Gói mới bắt đầu sau khi hóa đơn được xác nhận
+                  thanh toán.
                 </p>
               </>
             )}
@@ -324,17 +345,25 @@ export function MemberChangePackageDialog({
 
         {changeResult?.payment?.method === 'BANK_TRANSFER' && (
           <div className="space-y-3 rounded-xl border border-line bg-ink/60 p-4">
-            <div>
-              <p className="text-sm font-semibold text-chalk">Thanh toán QR qua CASSO</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Nội dung chuyển khoản phải đúng để CASSO tự xác nhận: {transferContent}
-              </p>
-            </div>
-            {bankInfoLoading ? (
+            {!payosLoading && !partnerManual && (
+              <div>
+                <p className="text-sm font-semibold text-chalk">Quét QR chuyển khoản</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted">
+                  Nội dung chuyển khoản phải đúng để hệ thống tự xác nhận: {transferContent}
+                </p>
+              </div>
+            )}
+            {partnerManual ? (
+              <CounterBankPanel
+                bank={counterBank}
+                amount={Number(changeResult.payment.amount)}
+                content={transferContent ?? ''}
+              />
+            ) : payosLoading || (!payosLink && bankInfoLoading) ? (
               <div className="flex items-center gap-2 text-sm text-muted">
                 <Spinner /> Đang tải thông tin ngân hàng...
               </div>
-            ) : bankInfoError ? (
+            ) : !payosLink && bankInfoError ? (
               <p className="text-sm text-danger">Không tải được thông tin ngân hàng.</p>
             ) : qrUrl ? (
               <div className="flex flex-col items-center gap-2 rounded-xl bg-chalk p-3">
@@ -352,13 +381,15 @@ export function MemberChangePackageDialog({
                 </p>
               </div>
             ) : null}
-            <p className="text-xs text-muted">
-              {cassoChecking
-                ? 'Đang kiểm tra giao dịch trên CASSO...'
-                : checkedPayment?.status === 'PAID'
-                  ? 'Đã nhận tiền và kích hoạt gói mới.'
-                  : 'Hệ thống tự kiểm tra thanh toán. Vui lòng giữ nguyên nội dung chuyển khoản.'}
-            </p>
+            {!partnerManual && (
+              <p className="text-xs text-muted">
+                {cassoChecking
+                  ? 'Đang kiểm tra giao dịch...'
+                  : checkedPayment?.status === 'PAID'
+                    ? 'Đã nhận tiền và kích hoạt gói mới.'
+                    : 'Hệ thống tự kiểm tra thanh toán. Vui lòng giữ nguyên nội dung chuyển khoản.'}
+              </p>
+            )}
             {cassoError && (
               <p className="text-xs text-danger">
                 Chưa đối soát được giao dịch. Bạn có thể kiểm tra lại sau khi chuyển khoản.
@@ -369,7 +400,13 @@ export function MemberChangePackageDialog({
                 Đã thanh toán thành công. Hóa đơn đã được gửi về email hội viên.
               </p>
             )}
-            {!changeResult.activated && (
+            {!changeResult.activated && !payosLoading && !payosLink && (
+              <CounterConfirmButton
+                paymentId={changeResult.payment.id}
+                onSettled={() => void checkCasso()}
+              />
+            )}
+            {!changeResult.activated && !partnerManual && (
               <Button
                 type="button"
                 variant="outline"

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
@@ -602,15 +603,12 @@ export default function PaymentDetailPage() {
                 htmlFor="detail-refund-amount-input"
                 className="mb-1.5 block text-xs font-semibold text-muted"
               >
-                Số tiền hoàn (VND)
+                Số tiền hoàn
               </label>
-              <Input
+              <MoneyInput
                 id="detail-refund-amount-input"
-                type="number"
-                min={1}
-                step={1000}
                 value={refundAmount}
-                onChange={(e) => setRefundAmount(e.target.value)}
+                onValueChange={(value) => setRefundAmount(value)}
               />
               <p className="mt-1 text-[10px] text-muted">Để bằng số tiền gốc = hoàn đủ</p>
             </div>

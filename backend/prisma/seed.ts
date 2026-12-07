@@ -811,7 +811,7 @@ async function main() {
   let roomCodeIdx = 1;
   for (const r of roomsWithoutCode) {
     const newCode = `R-${String(roomCodeIdx).padStart(3, '0')}`;
-    const exists = await prisma.room.findUnique({ where: { code: newCode } });
+    const exists = await prisma.room.findFirst({ where: { code: newCode } });
     if (!exists) {
       await prisma.room.update({
         where: { id: r.id },

@@ -71,6 +71,10 @@ const config: Config = {
         sm: '10px',
       },
       keyframes: {
+        'route-progress': {
+          from: { transform: 'scaleX(0.1)' },
+          to: { transform: 'scaleX(0.95)' },
+        },
         'fade-in': {
           from: { opacity: '0' },
           to: { opacity: '1' },
@@ -81,6 +85,7 @@ const config: Config = {
         },
       },
       animation: {
+        'route-progress': 'route-progress 6s cubic-bezier(0.1, 0.7, 0.2, 1) forwards',
         'fade-in': 'fade-in 0.25s ease-out',
         'slide-up': 'slide-up 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
       },

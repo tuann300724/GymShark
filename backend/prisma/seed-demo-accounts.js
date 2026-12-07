@@ -13,6 +13,7 @@ async function upsertUser(email, data) {
 (async () => {
   const partnerPw = await bcrypt.hash('Partner@123456', 10);
   const memberPw = await bcrypt.hash('Member@123456', 10);
+  const trainerPw = await bcrypt.hash('Trainer@123456', 10);
   const now = new Date();
 
   // 1) Nhân viên của đối tác cộng đồng Iron House Fitness (seed-community-gyms.js)
@@ -86,6 +87,20 @@ async function upsertUser(email, data) {
         },
       });
     }
+  }
+
+  // 4) Huấn luyện viên (PT) của hệ thống Gym Master
+  const trainerUser = await upsertUser('pt.demo@gymmaster.demo', {
+    passwordHash: trainerPw, fullName: 'Hoàng PT Demo', phone: '0912000401', role: 'TRAINER', status: 'ACTIVE',
+  });
+  if (!(await prisma.trainer.findUnique({ where: { userId: trainerUser.id } }))) {
+    await prisma.trainer.create({
+      data: {
+        userId: trainerUser.id, specialization: 'Tăng cơ, giảm mỡ', certification: 'Tài khoản demo',
+        experienceYears: 5, gender: 'MALE', hourlyRate: 300000, status: 'ACTIVE',
+        bio: 'Huấn luyện viên demo, kèm 1-1 tăng cơ và giảm mỡ cho người mới bắt đầu.',
+      },
+    });
   }
   console.log('Đã tạo / giữ nguyên tài khoản demo. Hội viên:', member.code);
   await prisma.$disconnect();

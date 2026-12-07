@@ -5,12 +5,15 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** Số nguyên có dấu chấm phân cách: 5000 → "5.000" */
+export function formatNumber(value: number | string): string {
+  const num = typeof value === 'string' ? parseFloat(value) : value;
+  return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(num || 0);
+}
+
+/** Số tiền: 5000 → "5.000 VND" (khoảng trắng không ngắt dòng) */
 export function formatCurrency(amount: number | string): string {
-  const num = typeof amount === 'string' ? parseFloat(amount) : amount;
-  return new Intl.NumberFormat('vi-VN', {
-    style: 'currency',
-    currency: 'VND',
-  }).format(num || 0);
+  return `${formatNumber(amount)}\u00a0VND`;
 }
 
 export function formatDate(dateString: string | Date | null | undefined): string {

@@ -112,7 +112,7 @@ export function Marquee({ items }: { items: string[] }) {
     </div>
   );
   return (
-    <div className="marquee relative flex overflow-hidden border-y border-line bg-surface py-5">
+    <div className="marquee relative flex overflow-hidden py-5">
       <div className="marquee-track flex">
         {row(false)}
         {row(true)}

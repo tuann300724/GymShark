@@ -10,6 +10,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
@@ -340,14 +341,11 @@ export default function BeverageImportsPage() {
                   value={line.quantity}
                   onChange={(e) => setLine(index, { quantity: e.target.value })}
                 />
-                <Input
+                <MoneyInput
                   aria-label="Đơn giá nhập"
-                  type="number"
-                  min="0"
-                  step="0.01"
                   placeholder="Đơn giá"
                   value={line.unitCost}
-                  onChange={(e) => setLine(index, { unitCost: e.target.value })}
+                  onValueChange={(value) => setLine(index, { unitCost: value })}
                 />
                 <Input
                   aria-label="Số lô"

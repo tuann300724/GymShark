@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -294,7 +293,8 @@ export class BeveragesService {
 
   /**
    * QR payOS cho giỏ hàng bán nước — tiền vào kênh payOS của đơn vị bán (Gym Master hoặc đối tác).
-   * { enabled: false } khi chưa kết nối payOS → POS dùng QR chuyển khoản + CASSO như cũ.
+   * { enabled: false } khi chưa kết nối payOS → Gym Master dùng QR chuyển khoản + CASSO như cũ,
+   * phòng gym đối tác nhận chuyển khoản tại quầy vào tài khoản của mình (counterBank).
    */
   async payosLinkForSale(dto: CompleteBeverageSaleDto, actor?: BeverageActor) {
     // Nhân viên phòng gym đối tác phải đang trong ca làm mới thao tác tại quầy
@@ -310,7 +310,11 @@ export class BeveragesService {
       returnPath: scope.partnerId ? "/partner/beverages/pos" : "/admin/beverages/pos",
       expiresInMinutes: 30,
     });
-    return link ? this.payos.view(link) : { enabled: false };
+    if (link) return this.payos.view(link);
+    return {
+      enabled: false,
+      ...(scope.partnerId ? { counterBank: await this.payos.counterBank(scope.partnerId) } : {}),
+    };
   }
 
   async verifySaleTransfer(dto: CompleteBeverageSaleDto, actor?: BeverageActor) {
@@ -881,13 +885,20 @@ export class BeveragesService {
     let saleId: string = randomUUID();
     const code = `B-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
     const discount = dto.discountAmount ?? 0;
+    // Chuyển khoản tại quầy: chỉ phòng gym đối tác chưa có payOS được xác nhận tay
+    const counterTransfer = dto.paymentMethod === "BANK_TRANSFER" && dto.counterConfirmed === true;
+    if (counterTransfer && (!scope.partnerId || (await this.payos.isEnabled(scope.partnerId)))) {
+      throw new BadRequestException(
+        "Chuyển khoản được xác nhận tự động, không thể xác nhận tay. Vui lòng dùng mã QR trên màn hình.",
+      );
+    }
     const cassoMatch =
-      dto.paymentMethod === "BANK_TRANSFER"
+      dto.paymentMethod === "BANK_TRANSFER" && !counterTransfer
         ? await this.cassoSaleMatch(dto, items, scope)
         : null;
     // Cơ sở ghi nhận hoá đơn — xác định trước transaction (có thể tạo địa điểm kho lần đầu)
     const locationId = await this.writeLocation(scope);
-    if (dto.paymentMethod === "BANK_TRANSFER" && !cassoMatch) {
+    if (dto.paymentMethod === "BANK_TRANSFER" && !counterTransfer && !cassoMatch) {
       throw new BadRequestException(
         "Chưa xác nhận được giao dịch CASSO. Hóa đơn chưa được tạo và tồn kho chưa bị trừ.",
       );
@@ -1108,11 +1119,16 @@ export class BeveragesService {
       action: "BEVERAGE_SALE_COMPLETE",
       entity: "BeverageSale",
       entityId: saleId,
-      metadata: { code, memberId: dto.memberId, itemCount: items.length },
+      metadata: {
+        code,
+        memberId: dto.memberId,
+        itemCount: items.length,
+        ...(counterTransfer ? { counterTransfer: true } : {}),
+      },
     });
 
     const saleInfo = await this.saleDetail(saleId, actor);
-    const content = `Nhân viên ${actor.fullName || "Nhân viên"} vừa bán đơn ${code} — tổng tiền ${Number(saleInfo.totalAmount || 0).toLocaleString("vi-VN")}đ (${dto.paymentMethod === "CASH" ? "Tiền mặt" : "Chuyển khoản"}).`;
+    const content = `Nhân viên ${actor.fullName || "Nhân viên"} vừa bán đơn ${code} — tổng tiền ${Number(saleInfo.totalAmount || 0).toLocaleString("vi-VN")} VND (${dto.paymentMethod === "CASH" ? "Tiền mặt" : "Chuyển khoản"}).`;
     if (scope.partnerId) {
       // Đơn của phòng đối tác: báo chủ đối tác (không báo đội Gym Master)
       const owner = await this.prisma.partner.findUnique({

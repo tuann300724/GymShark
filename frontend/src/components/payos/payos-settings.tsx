@@ -286,7 +286,7 @@ export function PayosSettings({ area }: { area: PayosArea }) {
             </CardTitle>
             <CardDescription>
               Lấy ở my.payos.vn → Kênh thanh toán → thông tin tích hợp. Hệ thống tạo thử một mã QR
-              2.000đ rồi huỷ ngay để kiểm tra khoá.
+              2.000 VND rồi huỷ ngay để kiểm tra khoá.
             </CardDescription>
           </CardHeader>
           <CardContent>

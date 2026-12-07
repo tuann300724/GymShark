@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Copy, Download, Maximize2, Pause, Play, RefreshCw } from 'lucide-react';
+import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/toast';
@@ -212,7 +213,7 @@ export function PaymentQrBlock({
           </p>
           <p>
             <b className="text-chalk">Số tiền:</b>{' '}
-            <span className="font-mono text-chalk">{amount.toLocaleString('vi')}</span> đ
+            <span className="font-mono text-chalk">{formatCurrency(amount)}</span>
           </p>
           <p className="text-[11px]">Bấm vào mã QR để phóng to hoặc tải về.</p>
         </div>
@@ -256,7 +257,7 @@ export function PaymentQrBlock({
         open={zoomOpen}
         onClose={() => setZoomOpen(false)}
         title="Quét mã QR để chuyển khoản"
-        description={`${amount.toLocaleString('vi')} đ · ${content}`}
+        description={`${formatCurrency(amount)} · ${content}`}
       >
         <div className="space-y-4">
           <div className="rounded-xl border border-line p-2">

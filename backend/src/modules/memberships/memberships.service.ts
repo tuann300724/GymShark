@@ -363,7 +363,7 @@ export class MembershipsService {
       }
       if (refundAmount > Number(paidPayment.amount)) {
         throw new BadRequestException(
-          `Số tiền hoàn không được vượt quá ${Number(paidPayment.amount).toLocaleString("vi-VN")}đ`,
+          `Số tiền hoàn không được vượt quá ${Number(paidPayment.amount).toLocaleString("vi-VN")} VND`,
         );
       }
     }
@@ -420,7 +420,7 @@ export class MembershipsService {
     return {
       message:
         refundAmount > 0
-          ? `Đã hủy gói và hoàn ${refundAmount.toLocaleString("vi-VN")}đ qua ${refundMethod === "CASH" ? "tiền mặt" : "chuyển khoản"}`
+          ? `Đã hủy gói và hoàn ${refundAmount.toLocaleString("vi-VN")} VND qua ${refundMethod === "CASH" ? "tiền mặt" : "chuyển khoản"}`
           : "Đã hủy gói theo yêu cầu hội viên (không hoàn tiền)",
       membership: updatedMembership,
       refunded: refundAmount > 0,
@@ -587,7 +587,7 @@ export class MembershipsService {
         type: "PAYMENT",
         aboutMemberId: membership.memberId,
         title: "Cần thu tiền gia hạn gói 💳",
-        content: `Lễ tân đã gia hạn +${dto.days} ngày cho hội viên ${membership.member.fullName} (${membership.member.code}) — gói ${membership.package.name}, mã ${code}, số tiền ${Number(membership.package.price).toLocaleString("vi-VN")}đ chờ thu. Vào /admin/payments để xác nhận.`,
+        content: `Lễ tân đã gia hạn +${dto.days} ngày cho hội viên ${membership.member.fullName} (${membership.member.code}) — gói ${membership.package.name}, mã ${code}, số tiền ${Number(membership.package.price).toLocaleString("vi-VN")} VND chờ thu. Vào /admin/payments để xác nhận.`,
         link: "/admin/payments",
         referenceType: "PAYMENT_REQUEST",
         referenceId: createdPaymentId,

@@ -192,7 +192,7 @@ export class MembershipChangesService {
         {
           type: "PAYMENT",
           title: "Hội viên yêu cầu nâng gói",
-          content: `${member.fullName} nâng gói ${current.package.name} → ${pkg.name}, cần thanh toán thêm ${quote.amountToPay.toLocaleString("vi-VN")}đ (hoá đơn ${code}).`,
+          content: `${member.fullName} nâng gói ${current.package.name} → ${pkg.name}, cần thanh toán thêm ${quote.amountToPay.toLocaleString("vi-VN")} VND (hoá đơn ${code}).`,
           link: `/admin/payments/${result.payment.id}`,
           referenceType: "PAYMENT",
           referenceId: result.payment.id,
@@ -202,7 +202,7 @@ export class MembershipChangesService {
       );
       return {
         kind: "UPGRADE" as const,
-        message: `Đã tạo hoá đơn ${code}: thanh toán thêm ${quote.amountToPay.toLocaleString("vi-VN")}đ để kích hoạt gói ${pkg.name}.`,
+        message: `Đã tạo hoá đơn ${code}: thanh toán thêm ${quote.amountToPay.toLocaleString("vi-VN")} VND để kích hoạt gói ${pkg.name}.`,
         quote,
         payment: {
           id: result.payment.id,
@@ -236,7 +236,7 @@ export class MembershipChangesService {
             targetPackagePrice: new Prisma.Decimal(quote.newPackagePrice),
             creditAmount: new Prisma.Decimal(quote.creditAmount),
             proposedRefundAmount: new Prisma.Decimal(quote.refundAmount),
-            proposedRefundReason: `Đã dùng ${quote.used}/${quote.total} ${quote.basis === "VISITS" ? "lượt" : "ngày"} → giá trị còn lại ${quote.creditAmount.toLocaleString("vi-VN")}đ − giá gói ${pkg.name} ${quote.newPackagePrice.toLocaleString("vi-VN")}đ`,
+            proposedRefundReason: `Đã dùng ${quote.used}/${quote.total} ${quote.basis === "VISITS" ? "lượt" : "ngày"} → giá trị còn lại ${quote.creditAmount.toLocaleString("vi-VN")} VND − giá gói ${pkg.name} ${quote.newPackagePrice.toLocaleString("vi-VN")} VND`,
             bankName: quote.refundAmount > 0 ? bankName : null,
             bankAccountNumber: quote.refundAmount > 0 ? bankAccountNumber : null,
             bankAccountName: quote.refundAmount > 0 ? bankAccountName : null,
@@ -265,7 +265,7 @@ export class MembershipChangesService {
         title: "Phiếu hạ gói cần duyệt",
         content: `${member.fullName} xin hạ gói ${current.package.name} → ${pkg.name}${
           quote.refundAmount > 0
-            ? `, hoàn ${quote.refundAmount.toLocaleString("vi-VN")}đ về ${bankName} ${bankAccountNumber}`
+            ? `, hoàn ${quote.refundAmount.toLocaleString("vi-VN")} VND về ${bankName} ${bankAccountNumber}`
             : ", không phát sinh hoàn tiền"
         }.`,
         link: "/admin/memberships",
@@ -279,7 +279,7 @@ export class MembershipChangesService {
       kind: "DOWNGRADE" as const,
       message:
         quote.refundAmount > 0
-          ? `Đã gửi phiếu hạ gói. Sau khi được duyệt, phòng tập sẽ chuyển hoàn ${quote.refundAmount.toLocaleString("vi-VN")}đ vào tài khoản của bạn.`
+          ? `Đã gửi phiếu hạ gói. Sau khi được duyệt, phòng tập sẽ chuyển hoàn ${quote.refundAmount.toLocaleString("vi-VN")} VND vào tài khoản của bạn.`
           : "Đã gửi phiếu hạ gói, chờ phòng tập phê duyệt.",
       quote,
       request,
@@ -468,7 +468,7 @@ export class MembershipChangesService {
       request.memberId,
       "Phiếu hạ gói đã được duyệt",
       refund > 0
-        ? `Gói ${pkg.name} đã được kích hoạt. Phòng tập sẽ chuyển hoàn ${refund.toLocaleString("vi-VN")}đ vào tài khoản ${request.bankName ?? ""} ${request.bankAccountNumber ?? ""}.`
+        ? `Gói ${pkg.name} đã được kích hoạt. Phòng tập sẽ chuyển hoàn ${refund.toLocaleString("vi-VN")} VND vào tài khoản ${request.bankName ?? ""} ${request.bankAccountNumber ?? ""}.`
         : `Gói ${pkg.name} đã được kích hoạt bằng giá trị còn lại của gói cũ.`,
       request.id,
     );
@@ -487,7 +487,7 @@ export class MembershipChangesService {
     return {
       message:
         refund > 0
-          ? `Đã đổi sang gói ${pkg.name}; chờ ghi nhận chuyển hoàn ${refund.toLocaleString("vi-VN")}đ`
+          ? `Đã đổi sang gói ${pkg.name}; chờ ghi nhận chuyển hoàn ${refund.toLocaleString("vi-VN")} VND`
           : `Đã đổi sang gói ${pkg.name}`,
       request: updated,
     };
@@ -844,7 +844,7 @@ export class MembershipChangesService {
     const amount = dto.refundAmount ?? calculation.amount;
     if (amount < 0 || amount > calculation.amount) {
       throw new BadRequestException(
-        `Số tiền đề xuất không được vượt quá ${calculation.amount.toLocaleString("vi-VN")}đ theo chính sách`,
+        `Số tiền đề xuất không được vượt quá ${calculation.amount.toLocaleString("vi-VN")} VND theo chính sách`,
       );
     }
     const updatedCount = await this.prisma.membershipChangeRequest.updateMany({
@@ -868,7 +868,7 @@ export class MembershipChangesService {
     await this.notifyMember(
       request.memberId,
       "Đã có đề xuất hoàn tiền",
-      `Quản lý đề xuất hoàn ${amount.toLocaleString("vi-VN")}đ cho hợp đồng. Vui lòng xác nhận hoặc liên hệ phòng tập nếu cần điều chỉnh.`,
+      `Quản lý đề xuất hoàn ${amount.toLocaleString("vi-VN")} VND cho hợp đồng. Vui lòng xác nhận hoặc liên hệ phòng tập nếu cần điều chỉnh.`,
       id,
     );
     await this.auditService.log({
@@ -1189,7 +1189,7 @@ export class MembershipChangesService {
             confirmedAt: new Date(),
             notes: [
               payment.notes,
-              `Hoàn ${refundPart.toLocaleString("vi-VN")}đ theo yêu cầu ${id}`,
+              `Hoàn ${refundPart.toLocaleString("vi-VN")} VND theo yêu cầu ${id}`,
             ]
               .filter(Boolean)
               .join(" | "),
@@ -1238,7 +1238,7 @@ export class MembershipChangesService {
           title: isDowngrade
             ? "Đã chuyển hoàn chênh lệch hạ gói"
             : "Đã hoàn tiền và chấm dứt hợp đồng",
-          content: `Phòng tập đã ghi nhận hoàn ${amount.toLocaleString("vi-VN")}đ qua ${dto.refundMethod === "CASH" ? "tiền mặt" : `chuyển khoản${request.bankAccountNumber ? ` vào ${request.bankName ?? ""} ${request.bankAccountNumber}` : ""}`}${dto.refundReference?.trim() ? ` (mã GD ${dto.refundReference.trim()})` : ""}.`,
+          content: `Phòng tập đã ghi nhận hoàn ${amount.toLocaleString("vi-VN")} VND qua ${dto.refundMethod === "CASH" ? "tiền mặt" : `chuyển khoản${request.bankAccountNumber ? ` vào ${request.bankName ?? ""} ${request.bankAccountNumber}` : ""}`}${dto.refundReference?.trim() ? ` (mã GD ${dto.refundReference.trim()})` : ""}.`,
           type: "PAYMENT",
           link: "/member/membership",
           referenceType: "MEMBERSHIP_REFUND_PAID",
@@ -1263,7 +1263,7 @@ export class MembershipChangesService {
       },
     });
     return {
-      message: `Đã ghi nhận chi hoàn ${amount.toLocaleString("vi-VN")}đ`,
+      message: `Đã ghi nhận chi hoàn ${amount.toLocaleString("vi-VN")} VND`,
       request: updated,
     };
   }

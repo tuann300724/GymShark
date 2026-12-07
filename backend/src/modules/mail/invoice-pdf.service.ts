@@ -182,7 +182,7 @@ export class InvoicePdfService {
   // -------------------------------------------------------------------------
 
   private formatVnd(amount: number): string {
-    return `${Math.round(amount).toLocaleString('vi-VN')} ₫`;
+    return `${Math.round(amount).toLocaleString('vi-VN')} VND`;
   }
 
   private formatDate(date: Date): string {

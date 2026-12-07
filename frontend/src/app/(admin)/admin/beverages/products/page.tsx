@@ -6,6 +6,7 @@ import { beverageApi, type BeverageProduct } from '@/services/beverage.service';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
@@ -565,23 +566,17 @@ export default function BeverageProductsPage() {
                 <option key={u} value={u} />
               ))}
             </datalist>
-            <Input
+            <MoneyInput
               label="Giá nhập"
-              type="number"
-              min="0"
-              step="0.01"
               required
               value={form.costPrice}
-              onChange={(e) => setForm({ ...form, costPrice: e.target.value })}
+              onValueChange={(value) => setForm({ ...form, costPrice: value })}
             />
-            <Input
+            <MoneyInput
               label="Giá bán"
-              type="number"
-              min="0"
-              step="0.01"
               required
               value={form.sellingPrice}
-              onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })}
+              onValueChange={(value) => setForm({ ...form, sellingPrice: value })}
             />
             <Input
               label="Mức tồn tối thiểu"

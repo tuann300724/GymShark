@@ -17,6 +17,7 @@ import { CertificateUploader, MIN_CERTIFICATES } from '@/components/trainer/cert
 import { AvatarUploader } from '@/components/trainer/avatar-uploader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent } from '@/components/ui/card';
@@ -248,15 +249,12 @@ export default function TrainerRegisterPage() {
                       value={form.experienceYears}
                       onChange={set('experienceYears')}
                     />
-                    <Input
+                    <MoneyInput
                       id="pt-rate"
-                      label="Phí kèm (VND/buổi)"
-                      type="number"
-                      min={0}
-                      step={10000}
-                      placeholder="300000"
+                      label="Phí kèm mỗi buổi"
+                      placeholder="300.000"
                       value={form.hourlyRate}
-                      onChange={set('hourlyRate')}
+                      onValueChange={(hourlyRate) => setForm((f) => ({ ...f, hourlyRate }))}
                     />
                     <Select
                       id="pt-gender"

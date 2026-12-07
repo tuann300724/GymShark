@@ -588,7 +588,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         type: "PAYMENT",
         aboutMemberId: payment.memberId,
         title: "Đã xác nhận thanh toán ✅",
-        content: `Hóa đơn ${payment.code} — ${payment.member.fullName} (${payment.member.code}) — ${Number(payment.amount).toLocaleString("vi-VN")}đ${
+        content: `Hóa đơn ${payment.code} — ${payment.member.fullName} (${payment.member.code}) — ${Number(payment.amount).toLocaleString("vi-VN")} VND${
           actor
             ? ` được xác nhận bởi ${actor.fullName ?? actor.role}`
             : " được đối soát tự động qua CASSO"
@@ -916,7 +916,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         type: "PAYMENT",
         aboutMemberId: payment.memberId,
         title: "Hóa đơn đã bị từ chối/hủy ⚠️",
-        content: `Hóa đơn ${payment.code} — ${payment.member.fullName} (${payment.member.code}) — ${Number(payment.amount).toLocaleString("vi-VN")}đ đã bị từ chối${reason ? ` (${reason})` : ""}.`,
+        content: `Hóa đơn ${payment.code} — ${payment.member.fullName} (${payment.member.code}) — ${Number(payment.amount).toLocaleString("vi-VN")} VND đã bị từ chối${reason ? ` (${reason})` : ""}.`,
         link: `/admin/payments/${id}`,
         referenceType: "PAYMENT_REJECTED",
         referenceId: payment.id,
@@ -968,7 +968,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     }
     if (refundAmount > availableAmount) {
       throw new BadRequestException(
-        `Số tiền hoàn không được vượt quá ${availableAmount.toLocaleString("vi-VN")}đ còn lại`,
+        `Số tiền hoàn không được vượt quá ${availableAmount.toLocaleString("vi-VN")} VND còn lại`,
       );
     }
     const totalRefund = previousRefund + refundAmount;
@@ -1067,7 +1067,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         data: {
           memberId: payment.member.id,
           title: "Đã hoàn tiền 💸",
-          content: `Hóa đơn ${payment.code} đã hoàn ${refundAmount.toLocaleString("vi-VN")}đ qua ${refundMethodLabel}.${dto.reason ? " Lý do: " + dto.reason : ""}`,
+          content: `Hóa đơn ${payment.code} đã hoàn ${refundAmount.toLocaleString("vi-VN")} VND qua ${refundMethodLabel}.${dto.reason ? " Lý do: " + dto.reason : ""}`,
           type: "PAYMENT",
           link: "/member/payments",
           referenceType: "PAYMENT_REFUNDED",
@@ -1100,7 +1100,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         type: "PAYMENT",
         aboutMemberId: payment.memberId,
         title: "Đã hoàn tiền giao dịch 💸",
-        content: `Hóa đơn ${payment.code} — ${payment.member.fullName} (${payment.member.code}) — hoàn ${refundAmount.toLocaleString("vi-VN")}/${paidAmount.toLocaleString("vi-VN")}đ qua ${refundMethodLabel}${dto.reason ? ` (${dto.reason})` : ""}.`,
+        content: `Hóa đơn ${payment.code} — ${payment.member.fullName} (${payment.member.code}) — hoàn ${refundAmount.toLocaleString("vi-VN")}/${paidAmount.toLocaleString("vi-VN")} VND qua ${refundMethodLabel}${dto.reason ? ` (${dto.reason})` : ""}.`,
         link: `/admin/payments/${id}`,
         referenceType: "PAYMENT_REFUNDED",
         referenceId: payment.id,
@@ -1162,7 +1162,14 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       returnPath: actor.role === Role.MEMBER ? `/member/payments/${id}` : `/admin/payments/${id}`,
       buyerName: payment.member.fullName,
     });
-    if (!link) return { enabled: false, paymentStatus: payment.status };
+    if (!link) {
+      return {
+        enabled: false,
+        paymentStatus: payment.status,
+        // Quầy của phòng gym đối tác chưa có payOS: trả tài khoản của chính phòng gym, không dùng tài khoản Gym Master
+        ...(owner && actor.role !== Role.MEMBER ? { counterBank: await this.payos.counterBank(owner) } : {}),
+      };
+    }
     return { ...this.payos.view(link), paymentStatus: payment.status };
   }
 

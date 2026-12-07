@@ -260,7 +260,7 @@ export class PtSessionsService {
     await this.notifications.notifyAdmins({
       type: "PAYMENT",
       title: "Thanh toán buổi PT chờ xác nhận",
-      content: `${member.fullName} (${member.code}) thanh toán ${Number(session.price).toLocaleString("vi-VN")}đ cho buổi PT với ${session.trainer.user.fullName} — hoá đơn ${code}.`,
+      content: `${member.fullName} (${member.code}) thanh toán ${Number(session.price).toLocaleString("vi-VN")} VND cho buổi PT với ${session.trainer.user.fullName} — hoá đơn ${code}.`,
       link: `/admin/payments/${payment.id}`,
       referenceType: "PT_SESSION_PAYMENT",
       referenceId: payment.id,
@@ -463,11 +463,11 @@ export class PtSessionsService {
       userId: trainer.userId,
       type: "PAYMENT",
       title: "GymMaster đã chi trả thu nhập buổi PT 💸",
-      content: `Đã chi trả ${amount.toLocaleString("vi-VN")}đ cho ${due.length} buổi tập (sau chiết khấu).`,
+      content: `Đã chi trả ${amount.toLocaleString("vi-VN")} VND cho ${due.length} buổi tập (sau chiết khấu).`,
       link: "/trainer/earnings",
     });
     return {
-      message: `Đã ghi nhận chi trả ${amount.toLocaleString("vi-VN")}đ cho ${trainer.user.fullName} (${due.length} buổi).`,
+      message: `Đã ghi nhận chi trả ${amount.toLocaleString("vi-VN")} VND cho ${trainer.user.fullName} (${due.length} buổi).`,
       sessions: due.length,
       amount,
     };

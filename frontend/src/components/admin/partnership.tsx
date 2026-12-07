@@ -8,6 +8,7 @@ import type { PartnershipPlan, PartnershipType } from '@/services/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
 import { getStoredUser } from '@/lib/auth';
@@ -127,12 +128,11 @@ export function PartnershipPlansCard() {
                     }}
                   >
                     <div className="min-w-0 flex-1">
-                      <Input
-                        label="Giá / tháng (VND)"
+                      <MoneyInput
+                        label="Giá / tháng"
                         name={`price-${plan.code}`}
-                        inputMode="numeric"
                         value={price}
-                        onChange={(event) => setPrice(event.target.value.replace(/\D/g, ''))}
+                        onValueChange={(value) => setPrice(value)}
                         error={valid ? undefined : 'Nhập số tiền hợp lệ'}
                       />
                     </div>

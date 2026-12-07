@@ -5,6 +5,7 @@ export type ProductGroup = (typeof PRODUCT_GROUPS)[number];
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
@@ -248,6 +249,11 @@ export class CompleteBeverageSaleDto {
 
   @IsIn(["CASH", "BANK_TRANSFER"])
   paymentMethod: "CASH" | "BANK_TRANSFER";
+
+  /** Phòng gym đối tác chưa có payOS: nhân viên xác nhận đã thấy tiền chuyển khoản vào tài khoản */
+  @IsOptional()
+  @IsBoolean()
+  counterConfirmed?: boolean;
 
   @IsOptional()
   @Type(() => Number)

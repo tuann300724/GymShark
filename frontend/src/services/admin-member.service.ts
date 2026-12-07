@@ -28,7 +28,7 @@ export interface CreateMemberResult {
 /** Payload tạo thẻ tập tại quầy (POST /members/:id/memberships) */
 export interface RegisterCardPayload {
   packageId: string;
-  paymentMethod?: 'CASH' | 'BANK_TRANSFER' | 'MOMO' | 'VNPAY';
+  paymentMethod?: 'CASH' | 'BANK_TRANSFER';
   /** true = thu tiền ngay tại quầy và kích hoạt thẻ ngay (chỉ Tiền mặt / Chuyển khoản) */
   payNow?: boolean;
   transactionRef?: string;

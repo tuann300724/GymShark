@@ -185,7 +185,7 @@ export default function MemberDashboardPage() {
                   <p className="text-xs text-muted">
                     {trainerInfo.trainer.specialization}
                     {trainerInfo.trainer.hourlyRate
-                      ? ` · ${Number(trainerInfo.trainer.hourlyRate).toLocaleString('vi-VN')}₫/buổi`
+                      ? ` · ${formatCurrency(trainerInfo.trainer.hourlyRate)}/buổi`
                       : ''}
                   </p>
                 </div>

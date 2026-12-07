@@ -11,6 +11,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Dialog } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
@@ -23,8 +24,23 @@ import { paymentApi } from '@/services/payment.service';
 import { PRODUCT_GROUPS, type ProductGroup } from '@/lib/product-groups';
 import { ShiftRequiredNotice, useShiftGate } from '@/components/shifts/shift-clock';
 import { payosBank, payosQrUrl, type PayosLink } from '@/services/payos.service';
+import {
+  CounterBankPanel,
+  CounterTransferNotice,
+  useCounterPayos,
+} from '@/components/payos/counter-transfer';
 import type { BankInfo } from '@/services/types';
-import { Minus, Plus, Printer, Copy, Search, ShoppingCart, UserRound, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Minus,
+  Plus,
+  Printer,
+  Copy,
+  Search,
+  ShoppingCart,
+  UserRound,
+  X,
+} from 'lucide-react';
 import {
   buildBeverageReceiptHtml,
   printBeverageReceipt,
@@ -71,10 +87,12 @@ export default function BeveragePosPage() {
   } | null>(null);
   const handledCassoRequestRef = useRef<string | null>(null);
 
+  const counterPayos = useCounterPayos(paymentMethod === 'BANK_TRANSFER');
+  // Tài khoản Gym Master: chỉ dùng cho quầy Gym Master, không dùng cho phòng gym đối tác
   const bankInfoQuery = useQuery<BankInfo>({
     queryKey: ['payment-bank-info'],
     queryFn: paymentApi.getBankInfo,
-    enabled: paymentMethod === 'BANK_TRANSFER',
+    enabled: paymentMethod === 'BANK_TRANSFER' && !counterPayos.isPartner,
     retry: 0,
   });
   const { data: members, isFetching: membersLoading } = useQuery({
@@ -172,14 +190,26 @@ export default function BeveragePosPage() {
   );
   // payOS: đơn vị bán đã kết nối → QR payOS động (tiền vào tài khoản payOS của đơn vị bán)
   const payosSaleQuery = useQuery({
-    queryKey: ['beverage-payos-link', activePaymentIntent?.requestId, total],
+    queryKey: [
+      'beverage-payos-link',
+      activePaymentIntent?.requestId,
+      total,
+      counterPayos.connected,
+    ],
     queryFn: () => beverageApi.payosLink(salePayload!),
     enabled: paymentMethod === 'BANK_TRANSFER' && !!salePayload && total > 0 && !shiftGate.blocked,
     retry: 0,
     staleTime: Infinity,
   });
   const payosLink = payosSaleQuery.data?.enabled ? (payosSaleQuery.data as PayosLink) : null;
-  const bankInfo = payosLink ? payosBank(payosLink) : bankInfoQuery.data;
+  // Phòng gym đối tác chưa có payOS → nhận chuyển khoản tại quầy, nhân viên tự xác nhận
+  const counterSale =
+    counterPayos.isPartner && payosSaleQuery.data?.enabled === false ? payosSaleQuery.data : null;
+  const bankInfo = payosLink
+    ? payosBank(payosLink)
+    : counterPayos.isPartner
+      ? undefined
+      : bankInfoQuery.data;
   const transferContent = payosLink
     ? payosLink.description
     : member && activePaymentIntent
@@ -239,7 +269,7 @@ export default function BeveragePosPage() {
       }),
     );
   };
-  const checkout = () => {
+  const checkout = (counterConfirmed = false) => {
     if (!member)
       return toast.error('Chưa chọn hội viên', 'Tìm và chọn hội viên trước khi thanh toán.');
     if (!cart.length) return toast.error('Hóa đơn chưa đủ thông tin', 'Chọn ít nhất một sản phẩm.');
@@ -248,7 +278,7 @@ export default function BeveragePosPage() {
     if (!salePayload) {
       return toast.error('Đang chuẩn bị hóa đơn', 'Vui lòng thử lại sau giây lát.');
     }
-    saleMutation.mutate(salePayload);
+    saleMutation.mutate(counterConfirmed ? { ...salePayload, counterConfirmed } : salePayload);
   };
   useEffect(() => {
     if (
@@ -476,7 +506,7 @@ export default function BeveragePosPage() {
                         <Plus className="size-3" />
                       </Button>
                     </div>
-                    <span className="w-24 shrink-0 text-right text-sm font-semibold text-chalk">
+                    <span className="min-w-24 shrink-0 text-right text-sm font-semibold text-chalk">
                       {formatCurrency(line.quantity * line.product.sellingPrice)}
                     </span>
                   </div>
@@ -488,14 +518,10 @@ export default function BeveragePosPage() {
                 <span>Tạm tính</span>
                 <span className="text-chalk">{formatCurrency(subtotal)}</span>
               </div>
-              <Input
-                label="Giảm giá (VNĐ)"
-                type="number"
-                min="0"
-                max={subtotal}
-                step="1"
+              <MoneyInput
+                label="Giảm giá"
                 value={discount}
-                onChange={(e) => setDiscount(e.target.value)}
+                onValueChange={(value) => setDiscount(value)}
               />
               <Select
                 label="Phương thức thanh toán"
@@ -506,17 +532,57 @@ export default function BeveragePosPage() {
                   { value: 'BANK_TRANSFER', label: 'Chuyển khoản' },
                 ]}
               />
-              {paymentMethod === 'BANK_TRANSFER' && (
+              {paymentMethod === 'BANK_TRANSFER' && counterPayos.isPartner && (
+                <CounterTransferNotice payos={counterPayos} result="hoàn tất hóa đơn" />
+              )}
+              {paymentMethod === 'BANK_TRANSFER' && counterSale && total > 0 && (
+                <>
+                  <CounterBankPanel
+                    bank={counterSale.counterBank ?? null}
+                    amount={total}
+                    content={transferContent}
+                  />
+                  <p className="text-center text-[11px] text-muted">
+                    Chỉ bấm khi đã thấy tiền vào tài khoản. Hóa đơn được tạo và trừ kho ngay.
+                  </p>
+                  <Button
+                    className="w-full"
+                    isLoading={saleMutation.isPending}
+                    disabled={!salePayload || shiftGate.blocked}
+                    onClick={() => checkout(true)}
+                  >
+                    <CheckCircle2 className="size-4" /> Đã nhận tiền chuyển khoản
+                  </Button>
+                </>
+              )}
+              {paymentMethod === 'BANK_TRANSFER' && !counterSale && (
                 <div className="space-y-3 rounded-xl border border-line bg-ink p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-chalk">Quét QR chuyển khoản</p>
+                    <p className="text-sm font-semibold text-chalk">
+                      {counterPayos.connected === false && counterPayos.isPartner
+                        ? 'Thông tin chuyển khoản'
+                        : 'Quét QR chuyển khoản'}
+                    </p>
                     <span className="text-xs text-muted">
                       {bankInfo?.bankName || 'Chuyển khoản'}
                     </span>
                   </div>
                   {payosSaleQuery.isLoading || (!payosLink && bankInfoQuery.isLoading) ? (
                     <p className="text-xs text-muted">Đang tải thông tin ngân hàng...</p>
-                  ) : !payosLink && (bankInfoQuery.isError || !bankInfo) ? (
+                  ) : counterPayos.isPartner && payosSaleQuery.isError ? (
+                    <div className="space-y-2 text-xs text-danger">
+                      <p>{message(payosSaleQuery.error)}</p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void payosSaleQuery.refetch()}
+                      >
+                        Tải lại
+                      </Button>
+                    </div>
+                  ) : !payosLink &&
+                    !counterPayos.isPartner &&
+                    (bankInfoQuery.isError || !bankInfo) ? (
                     <div className="space-y-2 text-xs text-danger">
                       <p>Không tải được thông tin nhận tiền.</p>
                       <Button
@@ -578,7 +644,7 @@ export default function BeveragePosPage() {
                         </div>
                       ) : (
                         <p className="rounded-lg border border-dashed border-line p-4 text-center text-xs text-muted">
-                          Chọn hội viên và sản phẩm để tạo mã QR theo số tiền cần thanh toán.
+                          Chọn hội viên và sản phẩm để hiện thông tin chuyển khoản.
                         </p>
                       )}
                       {qrUrl && (
@@ -603,7 +669,7 @@ export default function BeveragePosPage() {
                         <Button
                           className="w-full"
                           disabled={saleMutation.isPending || !salePayload}
-                          onClick={checkout}
+                          onClick={() => checkout()}
                         >
                           Thử hoàn tất hóa đơn
                         </Button>
@@ -620,7 +686,7 @@ export default function BeveragePosPage() {
                 <Button
                   className="w-full"
                   disabled={saleMutation.isPending || !cart.length || !member || shiftGate.blocked}
-                  onClick={checkout}
+                  onClick={() => checkout()}
                 >
                   {saleMutation.isPending ? 'Đang xác nhận...' : 'Xác nhận thanh toán'}
                 </Button>

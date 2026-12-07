@@ -1,5 +1,6 @@
 import React from 'react';
 import { Hero } from '@/components/home/hero';
+import { NetworkMap } from '@/components/home/network-map';
 import { HowItWorks } from '@/components/home/how-it-works';
 import { GymTiers } from '@/components/home/gym-tiers';
 import { PartnerProgram } from '@/components/home/partner-program';
@@ -23,6 +24,7 @@ export default function PublicHomePage() {
     <div className="overflow-x-hidden">
       <Hero />
       <Marquee items={MARQUEE} />
+      <NetworkMap />
       <HowItWorks />
       <GymTiers />
       <PartnerProgram />

@@ -262,7 +262,7 @@ function ArtPaste() {
           </span>
           <p className="text-sm font-bold text-chalk">Đã kết nối payOS</p>
           <p className="text-[10px] text-muted">
-            Hệ thống tạo thử QR 2.000đ rồi huỷ ngay để kiểm tra khoá — không trừ tiền.
+            Hệ thống tạo thử QR 2.000 VND rồi huỷ ngay để kiểm tra khoá — không trừ tiền.
           </p>
         </div>
       </div>
@@ -285,7 +285,9 @@ function ArtTest() {
             />
           ))}
         </div>
-        <p className="mt-2 text-center text-[11px] font-semibold text-chalk">QR payOS · 15.000đ</p>
+        <p className="mt-2 text-center text-[11px] font-semibold text-chalk">
+          QR payOS · 15.000 VND
+        </p>
         <p className="text-center text-[10px] text-muted">payOS · tự xác nhận</p>
       </div>
       <div className="flex flex-col items-center gap-1 text-neon">

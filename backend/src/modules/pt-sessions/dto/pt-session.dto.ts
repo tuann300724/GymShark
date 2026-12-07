@@ -50,7 +50,7 @@ export class CreatePtSessionDto {
   @ApiProperty({ example: 350000, description: 'Giá buổi tập (VND)' })
   @Type(() => Number)
   @IsNumber({}, { message: 'Giá phải là số' })
-  @Min(10000, { message: 'Giá tối thiểu 10.000đ' })
+  @Min(10000, { message: 'Giá tối thiểu 10.000 VND' })
   @Max(100000000)
   price: number;
 

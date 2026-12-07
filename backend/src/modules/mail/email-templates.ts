@@ -381,9 +381,9 @@ export function memberVerificationCodeEmail(params: {
 // NHÓM B — template cho email chạy nền (hóa đơn, thông báo, chào mừng...)
 // ===========================================================================
 
-/** Định dạng tiền VND: 1500000 → "1.500.000 ₫". */
+/** Định dạng tiền VND: 1500000 → "1.500.000 VND". */
 function formatVnd(amount: number): string {
-  return `${Math.round(amount).toLocaleString("vi-VN")} ₫`;
+  return `${Math.round(amount).toLocaleString("vi-VN")} VND`;
 }
 
 /** Định dạng ngày giờ Việt Nam: "15:30 02/11/2026". */

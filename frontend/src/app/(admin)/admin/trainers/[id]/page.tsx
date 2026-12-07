@@ -17,7 +17,7 @@ import { TRAINER_STATUS_META, ASSIGNMENT_STATUS_META } from '@/lib/status';
 import { SessionDetailDialog } from '@/components/training/session-detail-dialog';
 import { SessionStatusBadge, SessionTypeBadge } from '@/components/training/session-badges';
 import { TrainerFormDialog } from '@/components/training/trainer-form-dialog';
-import { formatDate, formatDateTime } from '@/lib/utils';
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
 import apiClient from '@/lib/axios';
 import type { TrainingSession, TrainerAssignment } from '@/services/types';
 import {
@@ -320,7 +320,7 @@ export default function TrainerDetailPage() {
                     Phí kèm riêng
                   </p>
                   <p className="mt-0.5 text-lg font-bold text-neon">
-                    {Number(trainer.hourlyRate).toLocaleString('vi-VN')} ₫{' '}
+                    {formatCurrency(trainer.hourlyRate)}{' '}
                     <span className="text-xs font-medium">/ buổi</span>
                   </p>
                 </div>

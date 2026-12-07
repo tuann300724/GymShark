@@ -59,7 +59,7 @@ export function BarChart({
 }
 
 /** Thanh ngang: hạng mục + giá trị (phương thức thanh toán, gói tập...) */
-export function MethodBars({ data, unit = 'đ' }: { data: BarDatum[]; unit?: string }) {
+export function MethodBars({ data, unit = ' VND' }: { data: BarDatum[]; unit?: string }) {
   const max = Math.max(...data.map((d) => d.value), 1);
 
   if (data.length === 0) {

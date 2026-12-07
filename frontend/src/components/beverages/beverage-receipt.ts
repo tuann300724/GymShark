@@ -19,7 +19,8 @@ const esc = (value: unknown) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const money = (value: number) => `${Math.round(Number(value) || 0).toLocaleString('vi-VN')}đ`;
+const money = (value: number) =>
+  `${Math.round(Number(value) || 0).toLocaleString('vi-VN')}\u00a0VND`;
 
 /**
  * Giờ bán do SQL Server ghi bằng SYSDATETIME() (đã là giờ Việt Nam, không kèm múi giờ)

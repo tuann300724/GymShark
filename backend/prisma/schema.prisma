@@ -15,7 +15,7 @@ generator client {
 
 model BeverageLocation {
   id        String   @id @default(uuid()) @db.NVarChar(100)
-  name      String   @unique @db.NVarChar(400)
+  name      String   @db.NVarChar(400)
   address   String?  @db.NVarChar(Max)
   phone     String?  @db.NVarChar(400)
   status    String   @default("ACTIVE") @db.NVarChar(400)
@@ -175,7 +175,7 @@ model PartnerBranch {
 
 model Room {
   id             String         @id @default(uuid()) @db.NVarChar(100)
-  code           String?        @unique @db.NVarChar(400) // mã phòng duy nhất toàn hệ thống, VD: R-01
+  code           String?        @db.NVarChar(400) // mã phòng duy nhất trong từng đơn vị (Gym Master / đối tác), VD: R-01
   name           String         @db.NVarChar(400)
   type           String         @default("GYM_AREA") @db.NVarChar(400)
   capacity       Int            @default(20)
@@ -192,6 +192,7 @@ model Room {
 
   schedules TrainingSchedule[]
 
+  @@unique([ownerPartnerId, code])
   @@index([status])
   @@index([type])
   @@index([ownerPartnerId])

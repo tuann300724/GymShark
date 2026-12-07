@@ -117,6 +117,8 @@ export interface BeverageSalePayload {
   cassoReference?: string;
   memberId: string;
   paymentMethod: 'CASH' | 'BANK_TRANSFER';
+  /** Phòng gym đối tác chưa có payOS: nhân viên đã thấy tiền chuyển khoản vào tài khoản */
+  counterConfirmed?: boolean;
   discountAmount: number;
   items: { productId: string; quantity: number }[];
 }

@@ -20,6 +20,12 @@ import {
 } from '@/services/admin-member.service';
 import type { MembershipPackage } from '@/services/types';
 import { usePayosPaymentLink, payosBank, payosQrUrl } from '@/services/payos.service';
+import {
+  CounterBankPanel,
+  CounterConfirmButton,
+  CounterTransferNotice,
+  useCounterPayos,
+} from '@/components/payos/counter-transfer';
 
 /**
  * MemberPackageDialog — đăng ký gói tập cho hội viên đã có sẵn tại quầy.
@@ -28,7 +34,6 @@ import { usePayosPaymentLink, payosBank, payosQrUrl } from '@/services/payos.ser
 const PAYMENT_METHODS = [
   { value: 'CASH', label: 'Tiền mặt' },
   { value: 'BANK_TRANSFER', label: 'Chuyển khoản' },
-  { value: 'MOMO', label: 'MoMo' },
 ];
 
 type Step = 1 | 2 | 3 | 4;
@@ -60,6 +65,16 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
   const [faceError, setFaceError] = useState('');
   const [faceDone, setFaceDone] = useState(false);
 
+  const counterPayos = useCounterPayos(open && paymentMethod === 'BANK_TRANSFER');
+  // payOS: đơn vị nhận tiền đã kết nối → QR payOS (tự xác nhận)
+  const {
+    link: payosLink,
+    counterBank,
+    loading: payosLoading,
+  } = usePayosPaymentLink(registration?.payment?.id);
+  // Phòng gym chưa có payOS → nhận chuyển khoản tại quầy, nhân viên tự xác nhận
+  const partnerManual = counterPayos.isPartner && !payosLoading && !payosLink;
+
   const { data: packages = [], isLoading: pkgLoading } = useQuery({
     queryKey: ['membership-packages'],
     queryFn: async () => {
@@ -89,14 +104,10 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
   } = useQuery({
     queryKey: ['admin-payment-detail', registration?.payment.id],
     queryFn: async () => {
-      await paymentApi.checkCasso(registration!.payment.id);
+      if (!partnerManual) await paymentApi.checkCasso(registration!.payment.id);
       return paymentApi.getPayment(registration!.payment.id);
     },
-    enabled:
-      open &&
-      step === 2 &&
-      ['BANK_TRANSFER', 'MOMO'].includes(paymentMethod) &&
-      !!registration?.payment.id,
+    enabled: open && step === 2 && paymentMethod === 'BANK_TRANSFER' && !!registration?.payment.id,
     refetchInterval: (query) => (query.state.data?.status === 'PENDING' ? 2000 : false),
     refetchIntervalInBackground: true,
     retry: 1,
@@ -130,8 +141,6 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
   );
   const legacyTransferContent =
     member && registration ? `GYM ${member.code} ${registration.payment.code}` : '';
-  // payOS: đơn vị nhận tiền đã kết nối → QR payOS (tự xác nhận); chưa thì QR chuyển khoản cũ
-  const { link: payosLink } = usePayosPaymentLink(registration?.payment?.id);
   const bankInfo = payosLink ? payosBank(payosLink) : legacyBankInfo;
   const transferContent = payosLink ? payosLink.description : legacyTransferContent;
   const qrUrl = payosLink
@@ -153,13 +162,6 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
     onSuccess?.(updated);
     toast.success('Đã nhận thanh toán', 'Gói tập của hội viên đã được kích hoạt.');
   }, [checkedPayment?.status, onSuccess, registration, toast]);
-
-  const isManualMethod = paymentMethod === 'CASH' || paymentMethod === 'BANK_TRANSFER';
-  const payNowBlocked = payNow && !isManualMethod;
-
-  useEffect(() => {
-    if (payNowBlocked) setPayNow(false);
-  }, [payNowBlocked]);
 
   const mutation = useMutation({
     mutationFn: async (payload: RegisterCardPayload) =>
@@ -291,8 +293,8 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
                   {paymentMethod === 'BANK_TRANSFER' ? (
                     <>
                       <Landmark className="size-4 text-neon" />
-                      Quét QR chuyển khoản
-                      {bankInfo && (
+                      {partnerManual ? 'Chờ nhận chuyển khoản' : 'Quét QR chuyển khoản'}
+                      {bankInfo && !payosLoading && !partnerManual && (
                         <span className="ml-auto text-xs font-normal text-muted">
                           {bankInfo.bankName}
                         </span>
@@ -305,15 +307,17 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
                     </>
                   )}
                 </div>
-                {paymentMethod !== 'BANK_TRANSFER' && paymentMethod !== 'MOMO' ? (
+                {paymentMethod !== 'BANK_TRANSFER' ? (
                   <p className="text-xs text-muted">
                     Hóa đơn đang chờ xác nhận trong mục thanh toán.
                   </p>
-                ) : paymentMethod === 'MOMO' ? (
-                  <p className="text-xs text-muted">
-                    Hóa đơn MoMo đang chờ xác nhận. Trạng thái sẽ được kiểm tra tự động.
-                  </p>
-                ) : bankInfoLoading ? (
+                ) : partnerManual ? (
+                  <CounterBankPanel
+                    bank={counterBank}
+                    amount={Number(registration.payment.amount ?? 0)}
+                    content={transferContent}
+                  />
+                ) : payosLoading || bankInfoLoading ? (
                   <p className="text-xs text-muted">Đang tải thông tin tài khoản ngân hàng...</p>
                 ) : bankInfoError ? (
                   <p className="text-xs text-danger">
@@ -374,7 +378,7 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
                   <p className="flex items-center gap-2 text-xs font-semibold text-neon">
                     <CheckCircle2 className="size-4" /> Đã nhận thanh toán và kích hoạt gói.
                   </p>
-                ) : (
+                ) : partnerManual || paymentMethod !== 'BANK_TRANSFER' ? null : (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="flex items-center gap-2 text-[11px] text-muted">
                       <RefreshCw className="size-3 animate-spin text-neon" />
@@ -390,6 +394,12 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
                       Kiểm tra thanh toán
                     </Button>
                   </div>
+                )}
+                {paymentMethod === 'BANK_TRANSFER' && !payosLoading && !payosLink && (
+                  <CounterConfirmButton
+                    paymentId={registration.payment.id}
+                    onSettled={() => void checkPayment()}
+                  />
                 )}
               </div>
             )}
@@ -568,7 +578,7 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
                     <button
                       type="button"
                       onClick={() => setPayNow(true)}
-                      disabled={!isManualMethod || mutation.isPending}
+                      disabled={mutation.isPending}
                       className={cn(
                         'rounded-[10px] border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45',
                         payNow ? 'border-neon/70 bg-neon/10' : 'border-line hover:border-neon/40',
@@ -600,17 +610,7 @@ export function MemberPackageDialog({ open, onClose, member, onSuccess }: Props)
                   </div>
                 </>
               )}
-              {!isManualMethod && (
-                <p className="text-[11px] text-muted">
-                  Ví điện tử không thể thu tiền tại quầy — đã tự chuyển sang chế độ chờ xác nhận.
-                </p>
-              )}
-              {paymentMethod === 'BANK_TRANSFER' && !payNow && (
-                <p className="rounded-lg border border-line bg-surface px-3 py-2 text-[11px] leading-relaxed text-muted">
-                  Tiếp tục để tạo hóa đơn và mở mã QR. Gói được kích hoạt sau khi ngân hàng xác nhận
-                  giao dịch.
-                </p>
-              )}
+              {paymentMethod === 'BANK_TRANSFER' && <CounterTransferNotice payos={counterPayos} />}
             </div>
 
             <div className="flex justify-end gap-2 border-t border-line pt-4">

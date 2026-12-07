@@ -6,6 +6,7 @@ import apiClient from '@/lib/axios';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
@@ -364,14 +365,12 @@ export function PackageFormDialog({ open, pkg, onClose, onSaved }: PackageFormDi
 
         {/* Giá + Trạng thái */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input
-            label="Giá bán (VND) *"
-            type="number"
-            min={0}
+          <MoneyInput
+            label="Giá bán *"
             value={form.price}
-            placeholder="450000"
+            placeholder="450.000"
             error={showErrors ? errors.price : undefined}
-            onChange={(e) => setForm({ ...form, price: e.target.value })}
+            onValueChange={(value) => setForm({ ...form, price: value })}
           />
           <Select
             label="Trạng thái *"

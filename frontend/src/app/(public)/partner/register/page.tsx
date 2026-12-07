@@ -27,7 +27,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
-import { cn } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 
 type Direction = 'owner' | 'community';
 
@@ -37,7 +37,7 @@ const DIRECTIONS = [
     value: 'owner',
     icon: Building2,
     title: 'Quản lý phòng gym riêng',
-    price: '799.000đ',
+    price: '799.000 VND',
     summary: 'Dùng phần mềm Gym Master để vận hành và quản lý phòng tập của bạn.',
     points: [
       'Quản lý hội viên, gói tập, lịch tập và check-in',
@@ -49,7 +49,7 @@ const DIRECTIONS = [
     value: 'community',
     icon: Users,
     title: 'Lên Gym Cộng đồng',
-    price: '899.000đ',
+    price: '899.000 VND',
     summary: 'Đưa phòng tập vào mạng lưới phòng gym đối tác Gym Master.',
     points: [
       'Hội viên mua gói trên Gym Master được đến tập tại phòng bạn',
@@ -103,7 +103,7 @@ export default function PartnerRegisterPage() {
     const plan = plansQuery.data?.find(
       (p) => p.code === (value === 'owner' ? 'OWNER' : 'COMMUNITY'),
     );
-    return plan ? `${Number(plan.monthlyPrice).toLocaleString('vi-VN')}đ` : fallback;
+    return plan ? formatCurrency(plan.monthlyPrice) : fallback;
   };
   const set =
     (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>

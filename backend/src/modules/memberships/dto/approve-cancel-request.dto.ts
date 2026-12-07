@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 /** Admin duyệt yêu cầu hủy gói: hủy Membership + (tuỳ chọn) hoàn tiền một phần/toàn phần */

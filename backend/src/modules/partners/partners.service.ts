@@ -958,7 +958,7 @@ export class PartnersService {
       type: "SYSTEM",
       title: "Đối tác xin gia hạn hợp đồng 📅",
       content: `${partner.businessName} xin gia hạn ${dto.months} tháng${
-        fee ? ` (≈ ${(fee * dto.months).toLocaleString("vi-VN")}đ)` : ""
+        fee ? ` (≈ ${(fee * dto.months).toLocaleString("vi-VN")} VND)` : ""
       }${
         partner.contractEndAt
           ? `, hợp đồng hết hạn ${partner.contractEndAt.toLocaleDateString("vi-VN")}`
@@ -1127,7 +1127,7 @@ export class PartnersService {
       return created;
     });
 
-    const amountText = `${Number(payout.amount).toLocaleString("vi-VN")}đ`;
+    const amountText = `${Number(payout.amount).toLocaleString("vi-VN")} VND`;
     await this.audit.log({
       userId: actorId,
       action: "PARTNER_PAYOUT",

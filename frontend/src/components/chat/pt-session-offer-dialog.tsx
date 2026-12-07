@@ -6,6 +6,7 @@ import { Send } from 'lucide-react';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
@@ -132,14 +133,11 @@ export function PtSessionOfferDialog({
             onChange={(e) => setForm({ ...form, duration: e.target.value })}
           />
         </div>
-        <Input
+        <MoneyInput
           id="pt-offer-price"
-          label="Giá buổi tập (VND)"
-          type="number"
-          min={10000}
-          step={10000}
+          label="Giá buổi tập"
           value={form.price}
-          onChange={(e) => setForm({ ...form, price: e.target.value })}
+          onValueChange={(value) => setForm({ ...form, price: value })}
         />
         <div className="grid grid-cols-3 gap-2 rounded-lg border border-line bg-ink p-3 text-center text-xs">
           <div>

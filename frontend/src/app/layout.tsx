@@ -7,6 +7,7 @@ import { ChatSocketProvider } from '@/providers/chat-socket-provider';
 import { ThemeProvider } from '@/providers/theme-provider';
 import { ToastProvider } from '@/components/ui/toast';
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';
+import { RouteProgress } from '@/components/layout/route-progress';
 import { MotionProvider } from '@/components/ui/motion-provider';
 
 const sans = Be_Vietnam_Pro({
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body className="min-h-screen bg-ink font-sans antialiased text-chalk">
+        <RouteProgress />
         <ThemeProvider>
           {/* MotionProvider: framer-motion tôn trọng prefers-reduced-motion toàn app */}
           <MotionProvider>

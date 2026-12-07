@@ -205,7 +205,8 @@ npm run start:dev
 ```
 
 **Database mới, rỗng:** chỉ trong database mới tạo và còn rỗng, đồng bộ schema bằng
-`npx prisma db push`, chạy `backend/prisma/sql/sqlserver-optional-unique-indexes.sql` trong SSMS,
+`npx prisma db push`, chạy `backend/prisma/sql/sqlserver-optional-unique-indexes.sql` và
+`backend/prisma/sql/sqlserver-add-missing-indexes.sql` trong SSMS,
 rồi nạp dữ liệu mẫu bằng `npm run prisma:seed`.
 
 **Database `gym_db` hiện có dữ liệu:** không chạy `prisma db push`, không seed lại và không
@@ -443,6 +444,8 @@ Nguyên tắc bắt buộc:
 
 ```bash
 npm run dev           # dev server :3000
+npm run demo          # build rồi chạy bản tối ưu ở :3000 (chuyển trang nhanh, dùng khi demo/bảo vệ)
+npm run demo:start    # chạy lại bản demo đã build, không build lại
 npm run typecheck     # tsc --noEmit
 npm run lint          # ESLint (next/core-web-vitals + tailwindcss + jsx-a11y)
 npm run format        # Prettier --write
