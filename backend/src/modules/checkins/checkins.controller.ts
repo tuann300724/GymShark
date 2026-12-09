@@ -57,6 +57,13 @@ export class CheckinsController {
     return this.checkinsService.currentlyInside(role, userId);
   }
 
+  @Get('counter-code')
+  @Roles(Role.ADMIN, Role.MANAGER, Role.STAFF)
+  @ApiOperation({ summary: 'Mã 6 số tại quầy (đổi mỗi phút) để hội viên tự check-in' })
+  counterCode(@CurrentUser('id') actorId: string) {
+    return this.checkinsService.getCounterCode(actorId);
+  }
+
   @Get('facility-members')
   @Roles(Role.PARTNER)
   @ApiOperation({
@@ -138,10 +145,10 @@ export class CheckinsController {
   @Post()
   @Roles(Role.MEMBER, Role.TRAINER)
   @ApiOperation({
-    summary: 'Hội viên tự check-in (lấy hội viên từ JWT)',
+    summary: 'Hội viên tự check-in bằng mã 6 số đang hiện tại quầy (lấy hội viên từ JWT)',
   })
   checkIn(@CurrentUser('id') userId: string, @Body() dto: CheckInDto) {
-    return this.checkinsService.checkIn(userId, dto.method);
+    return this.checkinsService.checkIn(userId, dto.counterCode);
   }
 
   @Post('checkout')

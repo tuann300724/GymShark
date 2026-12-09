@@ -15,14 +15,9 @@ import {
 } from 'class-validator';
 
 export class CheckInDto {
-  @ApiPropertyOptional({
-    enum: CheckInMethod,
-    default: CheckInMethod.MANUAL,
-    description: 'Phương thức check-in (mặc định MANUAL khi tự check-in)',
-  })
-  @IsOptional()
-  @IsEnum(CheckInMethod)
-  method?: CheckInMethod;
+  @ApiProperty({ description: 'Mã 6 số đang hiện trên màn hình lễ tân (đổi mỗi phút)' })
+  @Matches(/^\d{6}$/, { message: 'Vui lòng nhập mã 6 số đang hiện trên màn hình lễ tân.' })
+  counterCode: string;
 }
 
 export class StaffCheckInDto {
@@ -174,7 +169,7 @@ export class MemberAttendanceQueryDto {
   partnerId?: string;
 }
 
-export class FaceCheckInDto {
+export class FaceCheckInDto extends CheckInDto {
   @ApiProperty({
     description:
       'Vector khuôn mặt đọc từ webcam tại thời điểm quét (client tính bằng model AI trong trình duyệt, không gửi ảnh)',

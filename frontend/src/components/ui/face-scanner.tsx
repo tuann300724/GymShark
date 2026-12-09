@@ -1,41 +1,143 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  CameraOff,
-  CheckCircle2,
-  Loader2,
-  ScanFace,
-  ShieldAlert,
-  AlertTriangle,
-  Glasses,
-} from 'lucide-react';
+import { CameraOff, CheckCircle2, Loader2, ScanFace, Glasses } from 'lucide-react';
 import type { FaceResult } from '@vladmandic/human';
 import { cn } from '@/lib/utils';
-import { ANTI_SPOOF_MIN, loadHuman, roundEmbedding } from '@/lib/face';
-import apiClient from '@/lib/axios';
+import {
+  cosine,
+  detectGlasses,
+  facePose,
+  LIVE_MIN,
+  loadHuman,
+  REAL_MIN,
+  roundEmbedding,
+} from '@/lib/face';
 
 /**
  * FaceScanner — camera + model AI nhận diện khuôn mặt, chạy 100% trong trình duyệt.
  *
- * - mode='enroll' : chụp liên tiếp `target` mẫu (kèm gợi ý nghiêng mặt), trả qua onSamples.
- * - mode='verify' : bắt 1 khuôn mặt ổn định rồi trả qua onCapture (gọi API check-in).
+ * - mode='enroll' : nhìn thẳng → há miệng → trái → phải → ngẩng → cúi, bỏ kính khi chụp; bắt buộc đúng
+ *                   góc từng bước. Xong 5 mẫu có thể thêm 1 mẫu đeo kính. Trả qua onSamples.
+ * - mode='verify' : nhìn thẳng → làm 2 cử động ngẫu nhiên → nhìn thẳng lại, rồi trả qua onCapture.
  * Dừng quét + tắt camera khi xong; phụ huynh (trang cha) remount bằng `key` để quét lại.
  */
 
 export type FaceScannerStatus = 'loading' | 'searching' | 'captured' | 'done' | 'error';
 
-const POSE_HINTS = [
-  'Nhìn thẳng vào camera',
-  'Nghiêng đầu nhẹ sang trái',
-  'Nghiêng đầu nhẹ sang phải',
-  'Ngẩng đầu lên một chút',
-  'Hạ cằm xuống một chút',
+type Pose = NonNullable<ReturnType<typeof facePose>>;
+
+/** Nhìn thẳng, miệng khép (cười hở răng ~0.04 vẫn tính là khép) */
+const isFront = (p: Pose) => Math.abs(p.yaw) <= 0.13 && p.mouth < 0.06;
+
+/** Quay mặt bao nhiêu (so với lúc nhìn thẳng của chính người đó) thì tính là đã quay */
+const TURN = 0.15;
+
+/** Phần vòng định vị sáng dần theo hướng đầu */
+type Side = 'left' | 'right' | 'up' | 'down';
+
+interface EnrollStep {
+  text: string;
+  side?: Side;
+  /** false = chỉ kiểm tra người thật, không lấy mẫu */
+  sample: boolean;
+  /** Mức hoàn thành tư thế; ≥ 1 là đạt (`front` = tư thế nhìn thẳng ở mẫu đầu) */
+  progress: (p: Pose, front: Pose) => number;
+}
+
+const level = (p: Pose, front: Pose) => Math.abs(p.yaw - front.yaw) < TURN;
+
+/** Các bước đăng ký, bắt buộc làm đủ và đúng thứ tự */
+const ENROLL_STEPS: EnrollStep[] = [
+  { text: 'Nhìn thẳng vào camera', sample: true, progress: (p) => (isFront(p) ? 1 : 0) },
+  { text: 'Há miệng', sample: false, progress: (p) => p.mouth / 0.08 },
+  {
+    text: 'Quay mặt sang trái',
+    side: 'left',
+    sample: true,
+    progress: (p, front) => (p.yaw - front.yaw) / TURN,
+  },
+  {
+    text: 'Quay mặt sang phải',
+    side: 'right',
+    sample: true,
+    progress: (p, front) => (front.yaw - p.yaw) / TURN,
+  },
+  {
+    text: 'Ngẩng đầu lên',
+    side: 'up',
+    sample: true,
+    progress: (p, front) => (level(p, front) ? (front.pitch - p.pitch) / 0.045 : 0),
+  },
+  {
+    text: 'Cúi đầu xuống',
+    side: 'down',
+    sample: true,
+    progress: (p, front) => (level(p, front) ? (p.pitch - front.pitch) / 0.025 : 0),
+  },
 ];
 
+/** Mẫu phụ cho người đeo kính hằng ngày (tương tự "diện mạo thay thế" của Face ID) */
+const GLASSES_STEP: EnrollStep = {
+  text: 'Đeo kính vào, nhìn thẳng',
+  sample: true,
+  progress: (p) => (isFront(p) ? 1 : 0),
+};
+/** Kính không gọng máy không thấy được → sau thời gian này vẫn nhận mẫu phụ */
+const GLASSES_STEP_WAIT_MS = 5000;
+/** Các mẫu quay/ngẩng/cúi phải cùng người với mẫu đầu (thấp hơn lúc nhìn thẳng vì góc mặt khác) */
+const SAME_FACE_TURNED_MIN = 0.5;
+/** Kết luận về kính theo đa số trong ngần này khung hình nhìn thẳng gần nhất */
+const GLASSES_FRAMES = 8;
+
+// ---------------------------------------------------------------------------
+// Thử thách khi check-in: luôn có "há miệng" (xoay tấm ảnh không làm được) + quay một phía bất kỳ.
+// ---------------------------------------------------------------------------
+type Action = 'left' | 'right' | 'mouth';
+
+const ACTIONS: Record<
+  Action,
+  { text: string; side?: Side; progress: (p: Pose, front: Pose) => number }
+> = {
+  left: {
+    text: 'Quay mặt sang trái',
+    side: 'left',
+    progress: (p, front) => (p.yaw - front.yaw) / TURN,
+  },
+  right: {
+    text: 'Quay mặt sang phải',
+    side: 'right',
+    progress: (p, front) => (front.yaw - p.yaw) / TURN,
+  },
+  mouth: { text: 'Há miệng', progress: (p) => (Math.abs(p.yaw) < 0.25 ? p.mouth / 0.08 : 0) },
+};
+
+const randomActions = (): Action[] => {
+  const turn: Action = Math.random() < 0.5 ? 'left' : 'right';
+  return Math.random() < 0.5 ? [turn, 'mouth'] : ['mouth', turn];
+};
+
+/** Quá thời gian thì làm lại với thử thách mới */
+const CHALLENGE_MS = 12_000;
+/** Mất mặt lâu hơn mức này giữa chừng = có thể đã đổi người → làm lại */
+const FACE_LOST_MS = 700;
+/** Khuôn mặt trước và sau thử thách phải là cùng một người */
+const SAME_FACE_MIN = 0.6;
+/** Số khung hình gần nhất dùng tính điểm người thật */
+const LIVENESS_FRAMES = 20;
+
+interface Challenge {
+  actions: Action[];
+  step: number;
+  startedAt: number;
+  embedding: number[];
+  front: Pose;
+}
+
 const STABLE_MS = 600; // giữ khuôn mặt ổn định trước khi bắt mẫu
-const CAPTURE_COOLDOWN_MS = 900; // nghỉ giữa 2 mẫu khi đăng ký
-const TICK_MS = 150; // nhịp quét
+const HOLD_MS = 350; // giữ đúng tư thế ở các bước quay/ngẩng/cúi
+const CAPTURE_COOLDOWN_MS = 500; // nghỉ giữa 2 mẫu khi đăng ký
+const TICK_MS = 30; // nghỉ giữa 2 khung — vòng định vị phải chạy kịp theo đầu
 
 // ---------------------------------------------------------------------------
 // Ngưỡng chất lượng khung hình.
@@ -51,12 +153,12 @@ const MIN_FACE_SCORE = 0.6; // điểm phát hiện tối thiểu (nâng từ 0.
 const MIN_FACE_RATIO = 0.28;
 /** Mặt chiếm > 92% bề rộng khung = áp sát ống kính, ảnh méo — cũng loại */
 const MAX_FACE_RATIO = 0.92;
-/** Độ sáng trung bình khung hình (0–255). Dưới 38 quá tối, trên 240 quá chói. */
-const MIN_LUMA = 38;
+/** Độ sáng trung bình VÙNG MẶT (0–255) — đo cả khung thì ngược sáng vẫn lọt */
+const MIN_LUMA = 45;
 const MAX_LUMA = 240;
-/** Tâm mặt phải nằm trong vùng lệch tối đa so với giữa khung (theo tỉ lệ) */
-const CENTER_TOLERANCE_X = 0.18;
-const CENTER_TOLERANCE_Y = 0.2;
+/** Tâm mặt được lệch giữa khung tối đa (tỉ lệ khung hình); khi đang quay đầu thì nới ra */
+const CENTER_TOLERANCE = 0.14;
+const CENTER_TOLERANCE_MOVING = 0.22;
 /** Bề rộng ảnh tham chiếu sau khi CẮT vùng mặt — 320px đủ nét để đối chiếu, ~15–25KB */
 const SNAPSHOT_WIDTH = 320;
 /** Nới khung ảnh ra ngoài vùng mặt 35% mỗi phía để lấy trán + cằm + một phần tóc */
@@ -105,169 +207,95 @@ function captureFaceImage(video: HTMLVideoElement | null, box?: FaceResult['box'
   }
 }
 
-/**
- * Chụp TOÀN KHUNG video (dùng riêng cho bước kiểm tra kính).
- *
- * Cố ý KHÔNG dùng ảnh đã cắt vùng mặt như `captureFaceImage`: Azure yêu cầu mặt
- * tối thiểu 36px và khuyến nghị ≥200px để phân loại thuộc tính cho đáng tin.
- * Ảnh cắt chỉ rộng 320px nên phần mặt chỉ còn ~160–190px — sát ngưỡng khuyến nghị.
- * Toàn khung 640px cho mặt nhiều diện tích hơn và vẫn chỉ vài chục KB.
- */
-function captureFrame(video: HTMLVideoElement | null): string | null {
-  if (!video || !video.videoWidth) return null;
-  const scale = Math.min(1, GLASSES_FRAME_WIDTH / video.videoWidth);
+/** Độ sáng trung bình vùng mặt (0–255) — thu về 24×24 nên rất rẻ */
+function faceLuma(video: HTMLVideoElement, [x, y, w, h]: FaceResult['box']): number | null {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  try {
-    return canvas.toDataURL('image/jpeg', 0.8);
-  } catch {
-    return null;
-  }
-}
-
-/** Bề rộng ảnh gửi kiểm tra kính — Azure khuyến nghị mặt ≥200px, 640px là cả khung */
-const GLASSES_FRAME_WIDTH = 640;
-
-// ---------------------------------------------------------------------------
-// Kiểm tra đeo kính (Azure AI Vision — xem backend/src/modules/faces/azure-face.service.ts)
-//
-// CHỈ chạy lúc ĐĂNG KÝ khuôn mặt, đúng 1 lần mỗi phiên quét. Không chạy khi
-// check-in: chặn hội viên đeo kính lúc ghi lượt tập là trải nghiệm tệ hơn giá trị.
-//
-// `@vladmandic/human` không có model kính (bật `gear` là đoán tuổi/giới/chủng tộc,
-// không liên quan) nên buộc phải gọi dịch vụ ngoài. Vì vậy đây là bước DUY NHẤT
-// trong luồng khuôn mặt mà ảnh rời khỏi máy — vì vậy văn bản đồng ý ở giao diện
-// buộc phải nêu rõ điều này.
-//
-// HỢP ĐỒNG FAIL-OPEN: mọi lỗi (chưa cấu hình, hết hạn key, mạng hỏng) đều trả
-// `null` = KHÔNG chặn người dùng. Không được để lỗi dịch vụ bên thứ ba chặn
-// việc đăng ký khuôn mặt của hội viên.
-// ---------------------------------------------------------------------------
-
-/** Nhãn kính Azure trả về */
-type GlassesType = 'noGlasses' | 'readingGlasses' | 'sunglasses' | 'swimmingGoggles';
-
-interface GlassesCheckResult {
-  available: boolean;
-  hasGlasses: boolean;
-  glasses: GlassesType | null;
-  confidence: number | null;
-}
-
-const GLASSES_MESSAGES: Record<GlassesType, string> = {
-  sunglasses: 'Vui lòng tháo kính râm trước khi đăng ký khuôn mặt',
-  swimmingGoggles: 'Vui lòng tháo kính bơm trước khi đăng ký khuôn mặt',
-  readingGlasses: 'Vui lòng tháo kính trước khi đăng ký khuôn mặt',
-  noGlasses: '',
-};
-
-/** Nghỉ 4s giữa 2 lần thử lại khi người dùng còn đeo kính — tránh dội Azure mỗi nhịp quét */
-const GLASSES_RETRY_MS = 4000;
-
-/**
- * Backend báo dịch vụ chưa dùng được (chưa cấu hình key) → nhớ lại ở module scope
- * để những lần mở scanner sau khỏi gọi vô ích. `null` = chưa biết, cứ thử.
- */
-let glassesServiceUsable: boolean | null = null;
-
-/**
- * Gọi backend kiểm tra kính. Trả `null` nghĩa là KHÔNG kiểm tra được → cho qua.
- * Chỉ dùng kết quả khi `available === true`; khi đó `hasGlasses` mới đáng tin.
- */
-async function requestGlassesCheck(imageData: string): Promise<GlassesCheckResult | null> {
-  if (glassesServiceUsable === false) return null;
-  try {
-    const { data } = await apiClient.post<GlassesCheckResult>('/faces/check-glasses', {
-      imageData,
-    });
-    if (!data?.available) {
-      glassesServiceUsable = false;
-      return null;
-    }
-    glassesServiceUsable = true;
-    return data;
-  } catch {
-    // Lỗi mạng / 401 / backend chết — cũng coi như không kiểm tra được
-    return null;
-  }
-}
-
-/** Độ sáng trung bình khung hình (0–255) — dùng canvas 32×24 nên rất rẻ */
-function meanLuma(video: HTMLVideoElement | null): number | null {
-  if (!video || !video.videoWidth) return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 32;
+  canvas.width = 24;
   canvas.height = 24;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
-  ctx.drawImage(video, 0, 0, 32, 24);
-  try {
-    const { data } = ctx.getImageData(0, 0, 32, 24);
-    let sum = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-    }
-    return sum / (data.length / 4);
-  } catch {
-    return null;
+  ctx.drawImage(video, x, y, w, h, 0, 0, 24, 24);
+  const { data } = ctx.getImageData(0, 0, 24, 24);
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
   }
+  return sum / (data.length / 4);
 }
 
-/** Lý do khung hình bị loại, hoặc null nếu ổn */
-type QualityIssue = 'score' | 'too_far' | 'too_close' | 'off_center' | 'dark' | 'glare';
+/** Lý do khung hình bị loại */
+type Issue =
+  | 'many'
+  | 'too_far'
+  | 'too_close'
+  | 'off_center'
+  | 'cut_off'
+  | 'dark'
+  | 'glare'
+  | 'sunglasses'
+  | 'glasses'
+  | 'other_person'
+  | 'spoof';
 
-/**
- * Kiểm tra chất lượng khung hình trước khi bắt mẫu.
- *
- * `strict` = đang ĐĂNG KÝ (bước 1 lần, chờ thêm được) → kiểm tra đầy đủ kể cả
- * vị trí và độ sáng. Khi CHỤP CHECK-IN (đứng ngoài cửa, vội) chỉ kiểm tra điểm +
- * khoảng cách để không chặn oát khách.
- */
+/** Kiểm tra vị trí, khoảng cách, ánh sáng. `moving` = đang quay/ngẩng/cúi nên tâm mặt được lệch hơn. */
 function checkFaceQuality(
   face: FaceResult,
-  video: HTMLVideoElement | null,
-  strict: boolean,
-): QualityIssue | null {
-  if (face.score < MIN_FACE_SCORE) return 'score';
-
-  const box = face.box;
-  if (box && box.length === 4 && video?.videoWidth) {
-    const [bx, by, bw, bh] = box;
-    const ratioW = bw / video.videoWidth;
-    if (ratioW < MIN_FACE_RATIO) return 'too_far';
-    if (ratioW > MAX_FACE_RATIO) return 'too_close';
-    if (strict) {
-      const cx = (bx + bw / 2) / video.videoWidth;
-      const cy = (by + bh / 2) / video.videoHeight;
-      if (Math.abs(cx - 0.5) > CENTER_TOLERANCE_X || Math.abs(cy - 0.5) > CENTER_TOLERANCE_Y) {
-        return 'off_center';
-      }
-    }
+  video: HTMLVideoElement,
+  moving: boolean,
+): Issue | null {
+  const [bx, by, bw, bh] = face.box;
+  const { videoWidth: vw, videoHeight: vh } = video;
+  if (bw / vw < MIN_FACE_RATIO) return 'too_far';
+  if (bw / vw > MAX_FACE_RATIO) return 'too_close';
+  const tolerance = moving ? CENTER_TOLERANCE_MOVING : CENTER_TOLERANCE;
+  if (
+    Math.abs((bx + bw / 2) / vw - 0.5) > tolerance ||
+    Math.abs((by + bh / 2) / vh - 0.5) > tolerance
+  ) {
+    return 'off_center';
   }
-
-  if (strict) {
-    const luma = meanLuma(video);
-    if (luma !== null) {
-      if (luma < MIN_LUMA) return 'dark';
-      if (luma > MAX_LUMA) return 'glare';
-    }
+  // Trán (10) và cằm (152) phải nằm trong hình
+  if (!moving && [10, 152].some((i) => face.mesh[i][1] < 0 || face.mesh[i][1] > vh)) {
+    return 'cut_off';
   }
+  const luma = faceLuma(video, face.box);
+  if (luma !== null && luma < MIN_LUMA) return 'dark';
+  if (luma !== null && luma > MAX_LUMA) return 'glare';
   return null;
 }
 
-/** Nội dung nhắc cho từng lỗi chất lượng */
-const QUALITY_MESSAGES: Record<QualityIssue, string> = {
-  score: 'Mặt chưa rõ nét — hãy nhìn thẳng vào camera, giữ khuôn mặt trong khung',
-  too_far: 'Mặt quá nhỏ — hãy đứng gần camera hơn một chút',
-  too_close: 'Mặt quá sát camera — lùi lại cho vừa khung',
-  off_center: 'Hãy đưa khuôn mặt vào giữa khung',
-  dark: 'Chỗ quá tối — cần thêm ánh sáng để quét rõ mặt',
-  glare: 'Ánh sáng quá chói — tránh đèn mạnh chiếu thẳng vào mặt',
+const ISSUE_MESSAGES: Record<Issue, string> = {
+  many: 'Chỉ một người trong khung hình',
+  too_far: 'Lại gần camera hơn',
+  too_close: 'Lùi ra xa một chút',
+  off_center: 'Đưa mặt vào giữa khung',
+  cut_off: 'Để lộ cả trán và cằm trong khung',
+  dark: 'Mặt đang tối, hãy quay về phía sáng',
+  glare: 'Quá chói, tránh đèn chiếu thẳng',
+  sunglasses: 'Hãy bỏ kính râm',
+  glasses: 'Hãy bỏ kính ra',
+  other_person: 'Khuôn mặt không khớp mẫu đầu',
+  spoof: 'Chưa xác nhận được người thật, hãy thử lại',
 };
+
+/** Vòng vạch quanh mặt: mỗi phía sáng dần theo hướng đầu. Hình soi gương nên trái của người = trái màn hình. */
+const RING_TICKS = Array.from({ length: 72 }, (_, i) => {
+  const angle = (i / 72) * 2 * Math.PI;
+  const x = Math.cos(angle);
+  const y = Math.sin(angle);
+  const side: Side = Math.abs(x) > Math.abs(y) ? (x < 0 ? 'left' : 'right') : y < 0 ? 'up' : 'down';
+  /** 0 ở giữa phía đó, 1 ở rìa */
+  const offset = Math.min(Math.abs(x), Math.abs(y)) / Math.SQRT1_2;
+  const at = (v: number) => Number(v.toFixed(2));
+  return {
+    side,
+    offset,
+    x1: at(50 + x * 25),
+    y1: at(37.5 + y * 31.5),
+    x2: at(50 + x * 28),
+    y2: at(37.5 + y * 34.5),
+  };
+});
 
 interface FaceScannerProps {
   mode: 'enroll' | 'verify';
@@ -381,38 +409,40 @@ export function FaceScanner({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<FaceScannerStatus>('loading');
   const [detected, setDetected] = useState(false);
-  const [spoofWarn, setSpoofWarn] = useState(false);
   const [samples, setSamples] = useState<number[][]>([]);
+  /** Cử động đang yêu cầu (mode=verify), 'front' = nhìn thẳng lại để hoàn tất */
+  const [prompt, setPrompt] = useState<Action | 'front' | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
-  /** Lý do chất lượng khung hình đang bị loại (null = ổn) */
-  const [qualityIssue, setQualityIssue] = useState<QualityIssue | null>(null);
+  /** Lý do khung hình đang bị loại (null = ổn) */
+  const [issue, setIssue] = useState<Issue | null>(null);
+  /** Bước đăng ký hiện tại; ENROLL_STEPS.length = mẫu đeo kính */
+  const [step, setStep] = useState(0);
+  /** Mức hoàn thành động tác đang yêu cầu, 0–1 */
+  const [progress, setProgress] = useState(0);
   /** Ảnh tham chiếu đã chụp — hiển thị xem trước để lễ tân/hội viên thấy rõ mặt */
   const [preview, setPreview] = useState<string | null>(null);
-  /**
-   * Kết quả kiểm tra kính: 'checking' = đang gọi, hoặc nhãn kính bị phát hiện.
-   * null = chưa kiểm tra / đã đạt / không kiểm tra được (xem requestGlassesCheck).
-   */
-  const [glassesIssue, setGlassesIssue] = useState<'checking' | GlassesType | null>(null);
-
   // Refs để vòng quét đọc dữ liệu mới nhất mà không phải cài lại effect
   const samplesRef = useRef<number[][]>([]);
   const imageRef = useRef<string | null>(null);
   const runningRef = useRef(false);
   const stableSinceRef = useRef<number | null>(null);
   const cooldownUntilRef = useRef(0);
-  const targetRef = useRef(target);
-  const isEnrollRef = useRef(mode === 'enroll');
-  /** Đã kiểm tra kính và đạt (hoặc không kiểm tra được) → không gọi lại trong phiên quét */
-  const glassesDoneRef = useRef(false);
-  /** Đang có request kính bay → chặn gọi chồng từ nhiều nhịp quét */
-  const glassesPendingRef = useRef(false);
-  /** Mốc thời gian được thử lại kiểm tra kính (khi bị phát hiện đeo kính) */
-  const glassesRetryAtRef = useRef(0);
+  const challengeRef = useRef<Challenge | null>(null);
+  const lastSeenRef = useRef(0);
+  const livenessRef = useRef<{ real: number; live: number }[]>([]);
+  const frontRef = useRef<Pose>({ yaw: 0, pitch: 0, mouth: 0 });
+  const stepRef = useRef(0);
+  const stepSinceRef = useRef(0);
+  const glassesRef = useRef<('none' | 'clear' | 'dark')[]>([]);
+  /** Người dùng xác nhận không đeo kính (máy dò nhầm) */
+  const noGlassesRef = useRef(false);
+  /** Giữ cảnh báo trên màn hình đến mốc này để kịp đọc */
+  const holdIssueUntilRef = useRef(0);
+  const resumeRef = useRef<(() => void) | null>(null);
   const callbacksRef = useRef({ mode, onSamples, onCapture, onError, withImage });
 
   useEffect(() => {
     callbacksRef.current = { mode, onSamples, onCapture, onError, withImage };
-    isEnrollRef.current = mode === 'enroll';
   });
 
   useEffect(() => {
@@ -421,104 +451,212 @@ export function FaceScanner({
     let humanInstance: Awaited<ReturnType<typeof loadHuman>> | null = null;
     const videoElement = videoRef.current;
 
+    /** Cảnh báo ngắn, giữ 1,5 giây rồi cho làm lại bước đó */
+    const warn = (value: Issue) => {
+      setIssue(value);
+      holdIssueUntilRef.current = cooldownUntilRef.current = Date.now() + 1500;
+      stableSinceRef.current = null;
+    };
+
+    /** Đa số khung hình nhìn thẳng gần đây thấy loại kính này */
+    const wearing = (...types: string[]) =>
+      glassesRef.current.filter((g) => types.includes(g)).length > GLASSES_FRAMES / 2;
+
+    const resetChallenge = () => {
+      challengeRef.current = null;
+      setProgress(0);
+      livenessRef.current = [];
+      stableSinceRef.current = null;
+      setPrompt(null);
+    };
+
+    /** Trung bình các khung gần nhất có giống người thật không */
+    const looksReal = () => {
+      const frames = livenessRef.current;
+      const mean = (key: 'real' | 'live') =>
+        frames.reduce((sum, f) => sum + f[key], 0) / (frames.length || 1);
+      return mean('real') >= REAL_MIN && mean('live') >= LIVE_MIN;
+    };
+
+    /** Check-in: nhìn thẳng → 2 cử động ngẫu nhiên → nhìn thẳng lại. Trả true khi hoàn tất. */
+    const passChallenge = (face: FaceResult, pose: Pose, now: number): boolean => {
+      const challenge = challengeRef.current;
+      if (challenge && now - challenge.startedAt > CHALLENGE_MS) {
+        resetChallenge();
+        return false;
+      }
+      const action = challenge?.actions[challenge.step];
+      if (challenge && action) {
+        const done = ACTIONS[action].progress(pose, challenge.front);
+        setProgress(Math.min(1, Math.max(0, done)));
+        if (done >= 1) {
+          challenge.step += 1;
+          setPrompt(challenge.actions[challenge.step] ?? 'front');
+          setProgress(0);
+          stableSinceRef.current = null;
+        }
+        return false;
+      }
+
+      // Trước và sau thử thách: giữ mặt nhìn thẳng, ổn định
+      if (!isFront(pose)) {
+        stableSinceRef.current = null;
+        return false;
+      }
+      stableSinceRef.current ??= now;
+      if (now - stableSinceRef.current < STABLE_MS / 2) return false;
+      stableSinceRef.current = null;
+      if (!challenge) {
+        const actions = randomActions();
+        challengeRef.current = {
+          actions,
+          step: 0,
+          startedAt: now,
+          embedding: face.embedding!,
+          front: pose,
+        };
+        setPrompt(actions[0]);
+        return false;
+      }
+      const passed = looksReal() && cosine(challenge.embedding, face.embedding!) >= SAME_FACE_MIN;
+      if (!passed) {
+        resetChallenge();
+        warn('spoof');
+      }
+      return passed;
+    };
+
+    /** Đăng ký: giữ đúng tư thế của bước hiện tại. Trả true khi bước đó đạt. */
+    const passEnrollStep = (face: FaceResult, pose: Pose, now: number): boolean => {
+      const current = ENROLL_STEPS[stepRef.current] ?? GLASSES_STEP;
+      const done = current.progress(pose, frontRef.current);
+      setProgress(Math.min(1, Math.max(0, done)));
+      const waitingGlasses =
+        current === GLASSES_STEP &&
+        !wearing('clear') &&
+        now - stepSinceRef.current < GLASSES_STEP_WAIT_MS;
+      if (done < 1 || waitingGlasses) {
+        stableSinceRef.current = null;
+        return false;
+      }
+      stableSinceRef.current ??= now;
+      if (now - stableSinceRef.current < (current.side ? HOLD_MS : STABLE_MS)) return false;
+      stableSinceRef.current = null;
+      // Điểm người thật chỉ tin được khi nhìn thẳng; các góc khác dựa vào so khớp với mẫu đầu
+      if (!current.side && !looksReal()) {
+        warn('spoof');
+        return false;
+      }
+      const first = samplesRef.current[0];
+      if (first && cosine(first, face.embedding!) < SAME_FACE_TURNED_MIN) {
+        warn('other_person');
+        return false;
+      }
+      return true;
+    };
+
+    const goToStep = (next: number) => {
+      stepRef.current = next;
+      stepSinceRef.current = Date.now();
+      setStep(next);
+      setProgress(0);
+    };
+
     const handleFaces = (faces: FaceResult[]) => {
       const now = Date.now();
-      const valid = (faces || []).filter(
-        (f) =>
-          f &&
-          typeof f.score === 'number' &&
-          f.score >= MIN_FACE_SCORE &&
-          Array.isArray(f.embedding) &&
-          f.embedding.length > 0,
-      );
-      if (valid.length === 0) {
+      const video = videoRef.current;
+      const [face, second] = (faces || [])
+        .filter((f) => f.score >= MIN_FACE_SCORE && !!f.embedding?.length)
+        .sort((a, b) => b.box[2] - a.box[2]);
+      const pose = face && facePose(face);
+      if (!video || !pose) {
         setDetected(false);
         stableSinceRef.current = null;
-        return;
-      }
-      const face = valid[0];
-      setDetected(true);
-
-      // Anti-spoof: model chấm điểm "người thật" quá thấp → không bắt mẫu
-      if (typeof face.real === 'number' && face.real < ANTI_SPOOF_MIN) {
-        setSpoofWarn(true);
-        setQualityIssue(null);
-        stableSinceRef.current = null;
-        return;
-      }
-      setSpoofWarn(false);
-
-      // Chất lượng khung hình: chặn mặt mờ / quá xa / quá sát / lệch khung / quá tối
-      const issue = checkFaceQuality(face, videoRef.current, isEnrollRef.current);
-      setQualityIssue(issue);
-      if (issue) {
-        stableSinceRef.current = null;
-        return;
-      }
-
-      if (Date.now() < cooldownUntilRef.current) return;
-
-      // ── Kiểm tra đeo kính (chỉ lúc đăng ký, 1 lần) ──────────────────────
-      // Chạy TRƯỚC bước bắt mẫu để ảnh tham chiếu và vector lưu vào hồ sơ luôn
-      // là của khuôn mặt không che. Không chạy khi check-in (xem GLASSES_MESSAGES).
-      if (isEnrollRef.current && !glassesDoneRef.current && !glassesPendingRef.current) {
-        if (Date.now() < glassesRetryAtRef.current) return;
-
-        const shot = captureFrame(videoRef.current);
-        if (!shot) {
-          // Không cắt được ảnh thì không có gì để gửi — bỏ qua bước kiểm tra.
-          glassesDoneRef.current = true;
-        } else {
-          glassesPendingRef.current = true;
-          setGlassesIssue('checking');
-          void requestGlassesCheck(shot).then((result) => {
-            glassesPendingRef.current = false;
-            // Chặn chỉ khi thực sự phát hiện kính. Mọi trường hợp còn lại
-            // (đạt, hoặc không kiểm tra được) đều cho đi tiếp.
-            const type = result?.available && result.hasGlasses ? result.glasses : null;
-            if (type) {
-              setGlassesIssue(type);
-              glassesRetryAtRef.current = Date.now() + GLASSES_RETRY_MS;
-            } else {
-              glassesDoneRef.current = true;
-              setGlassesIssue(null);
-            }
-            // Nhịp quét kế tiếp sẽ thấy mặt ổn định mới từ đầu → bắt mẫu.
-            stableSinceRef.current = null;
-          });
+        if (now - lastSeenRef.current > FACE_LOST_MS) {
+          resetChallenge();
+          glassesRef.current = [];
+          setIssue(null);
         }
         return;
       }
+      // Máy chậm hoặc tab bị tạm dừng: khoảng trống giữa 2 khung cũng tính là mất mặt
+      if (challengeRef.current && now - lastSeenRef.current > FACE_LOST_MS * 2) resetChallenge();
+      lastSeenRef.current = now;
+      setDetected(true);
+      livenessRef.current = [
+        ...livenessRef.current.slice(1 - LIVENESS_FRAMES),
+        { real: face.real ?? 0, live: face.live ?? 0 },
+      ];
+      if (isFront(pose)) {
+        const seen = detectGlasses(video, face);
+        if (seen) glassesRef.current = [...glassesRef.current.slice(1 - GLASSES_FRAMES), seen];
+      }
+      if (now < holdIssueUntilRef.current) return;
 
-      if (stableSinceRef.current === null) {
-        stableSinceRef.current = now;
+      const enrolling = callbacksRef.current.mode === 'enroll';
+      const current = ENROLL_STEPS[stepRef.current] ?? GLASSES_STEP;
+      const moving = enrolling ? !!current.side : !!challengeRef.current;
+      const bareFace = enrolling && current !== GLASSES_STEP && !noGlassesRef.current;
+      const found: Issue | null =
+        second && second.box[2] > face.box[2] * 0.6
+          ? 'many'
+          : (checkFaceQuality(face, video, moving) ??
+            // Check-in được đeo kính thường, chỉ chặn kính râm. Đăng ký thì bỏ mọi loại kính.
+            (bareFace && wearing('clear', 'dark')
+              ? 'glasses'
+              : !noGlassesRef.current && wearing('dark')
+                ? 'sunglasses'
+                : null));
+      setIssue(found);
+      if (found) {
+        stableSinceRef.current = null;
+        // Có người thứ hai xen vào giữa chừng → làm lại thử thách
+        if (found === 'many') resetChallenge();
         return;
       }
-      if (now - stableSinceRef.current < STABLE_MS) return;
+      if (now < cooldownUntilRef.current) return;
+      // Đợi đủ khung hình để kết luận về kính trước khi lấy mẫu đầu
+      if (glassesRef.current.length < GLASSES_FRAMES) return;
 
-      // Khuôn mặt đã ổn định → bắt mẫu
-      const embedding = roundEmbedding(face.embedding!);
-      if (callbacksRef.current.mode === 'verify') {
+      if (!enrolling) {
+        if (!passChallenge(face, pose, now)) return;
         runningRef.current = false;
+        setPrompt(null);
         setStatus('captured');
-        callbacksRef.current.onCapture?.(embedding);
-      } else {
-        const next = [...samplesRef.current, embedding];
-        // Mẫu đầu tiên: chụp 1 ảnh tham chiếu CẮT ĐÚNG VÙNG MẶT (nếu bật)
-        if (next.length === 1 && callbacksRef.current.withImage && !imageRef.current) {
-          imageRef.current = captureFaceImage(videoRef.current, face.box);
-          if (imageRef.current) setPreview(imageRef.current);
+        callbacksRef.current.onCapture?.(roundEmbedding(face.embedding!));
+        return;
+      }
+
+      if (!passEnrollStep(face, pose, now)) return;
+      if (current.sample) {
+        const next = [...samplesRef.current, roundEmbedding(face.embedding!)];
+        if (next.length === 1) {
+          frontRef.current = pose;
+          // Mẫu đầu tiên: chụp 1 ảnh tham chiếu CẮT ĐÚNG VÙNG MẶT (nếu bật)
+          if (callbacksRef.current.withImage) {
+            imageRef.current = captureFaceImage(video, face.box);
+            setPreview(imageRef.current);
+          }
         }
         samplesRef.current = next;
         setSamples(next);
         callbacksRef.current.onSamples?.(next, imageRef.current);
-        stableSinceRef.current = null;
-        cooldownUntilRef.current = now + CAPTURE_COOLDOWN_MS;
-        if (next.length >= targetRef.current) {
-          runningRef.current = false;
-          setStatus('done');
-        }
       }
+      cooldownUntilRef.current = now + CAPTURE_COOLDOWN_MS;
+      goToStep(stepRef.current + 1);
+      if (stepRef.current >= ENROLL_STEPS.length) {
+        runningRef.current = false;
+        setStatus('done');
+      }
+    };
+
+    // Thêm mẫu đeo kính sau khi đã đủ 5 mẫu
+    resumeRef.current = () => {
+      glassesRef.current = [];
+      goToStep(ENROLL_STEPS.length);
+      runningRef.current = true;
+      setStatus('searching');
+      void loop();
     };
 
     const loop = async () => {
@@ -581,11 +719,32 @@ export function FaceScanner({
   const isEnroll = mode === 'enroll';
   const finished = status === 'done' || status === 'captured';
 
+  const enrollStep = ENROLL_STEPS[step] ?? GLASSES_STEP;
+  const action = prompt && prompt !== 'front' ? ACTIONS[prompt] : null;
+  const activeSide = isEnroll ? enrollStep.side : action?.side;
+  const promptText = !detected
+    ? 'Đưa khuôn mặt vào khung'
+    : issue
+      ? ISSUE_MESSAGES[issue]
+      : isEnroll
+        ? enrollStep.text
+        : prompt === 'front'
+          ? 'Nhìn thẳng lại'
+          : (action?.text ?? 'Nhìn thẳng vào camera');
+  const bad = detected && !!issue;
+
+  /** Mức sáng của một phía trên vòng định vị */
+  const sideFill = (side: Side) => {
+    if (finished) return 1;
+    if (side === activeSide) return progress;
+    return isEnroll && ENROLL_STEPS.findIndex((item) => item.side === side) < step ? 1 : 0;
+  };
+
   const statusLine = (() => {
     if (status === 'loading') {
       return {
         icon: <Loader2 className="size-4 animate-spin text-neon" />,
-        text: 'Đang tải mô hình AI nhận diện... (lần đầu khoảng 7MB)',
+        text: 'Đang tải mô hình AI nhận diện...',
       };
     }
     if (status === 'error') {
@@ -600,38 +759,17 @@ export function FaceScanner({
     if (status === 'done') {
       return {
         icon: <CheckCircle2 className="size-4 text-neon" />,
-        text: `Đủ ${target} mẫu — sẵn sàng đăng ký`,
-      };
-    }
-    if (spoofWarn) {
-      return {
-        icon: <ShieldAlert className="size-4 text-danger" />,
-        text: 'Dấu hiệu không phải người thật — bỏ khẩu trang / đừng dán ảnh vào camera',
-      };
-    }
-    if (glassesIssue === 'checking') {
-      return {
-        icon: <Loader2 className="size-4 animate-spin text-neon" />,
-        text: 'Đang kiểm tra khuôn mặt có đeo kính không...',
-      };
-    }
-    if (glassesIssue) {
-      return {
-        icon: <Glasses className="size-4 text-amber-400" />,
-        text: GLASSES_MESSAGES[glassesIssue],
-      };
-    }
-    if (qualityIssue) {
-      return {
-        icon: <AlertTriangle className="size-4 text-amber-400" />,
-        text: QUALITY_MESSAGES[qualityIssue],
+        text:
+          samples.length > target
+            ? `Đủ ${target} mẫu và 1 mẫu đeo kính — sẵn sàng đăng ký`
+            : `Đủ ${target} mẫu — sẵn sàng đăng ký`,
       };
     }
     return {
       icon: <ScanFace className={cn('size-4', detected ? 'text-neon' : 'text-muted')} />,
       text: isEnroll
-        ? `${POSE_HINTS[Math.min(samples.length, POSE_HINTS.length - 1)]} — giữ yên đến khi thanh sáng`
-        : 'Đưa mặt vào khung và giữ yên...',
+        ? 'Bỏ kính, khẩu trang và mũ khi đăng ký. Làm theo hướng dẫn trên hình, vòng sáng hết là đạt.'
+        : 'Đeo kính thường vẫn quét được; hãy bỏ kính râm và khẩu trang.',
     };
   })();
 
@@ -639,32 +777,71 @@ export function FaceScanner({
     <div className={className}>
       <div
         className={cn(
-          'relative overflow-hidden rounded-xl border bg-ink transition-colors',
-          detected && !spoofWarn ? 'border-neon/70' : 'border-line',
+          'overflow-hidden rounded-xl border bg-ink transition-colors',
+          bad ? 'border-danger/70' : detected ? 'border-neon/70' : 'border-line',
         )}
       >
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          className="aspect-[4/3] w-full -scale-x-100 object-cover"
-        />
+        <div className="relative">
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="aspect-[4/3] w-full -scale-x-100 object-cover"
+          />
 
-        {/* Khung định vị khuôn mặt */}
-        <div
-          className={cn(
-            'pointer-events-none absolute inset-x-[20%] inset-y-[12%] rounded-[45%] border-2 border-dashed transition-colors',
-            detected && !spoofWarn ? 'border-neon/70' : 'border-line',
+          {/* Vòng định vị: mỗi phía sáng dần theo hướng đầu */}
+          <svg
+            viewBox="0 0 100 75"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 size-full"
+          >
+            {RING_TICKS.map((tick, i) => {
+              const lit = sideFill(tick.side) > tick.offset;
+              return (
+                <line
+                  key={i}
+                  x1={tick.x1}
+                  y1={tick.y1}
+                  x2={tick.x2}
+                  y2={tick.y2}
+                  strokeWidth={lit ? 0.9 : 0.5}
+                  strokeLinecap="round"
+                  className={cn(
+                    'transition-colors duration-150',
+                    bad ? 'stroke-danger' : lit ? 'stroke-neon' : 'stroke-white/50',
+                  )}
+                />
+              );
+            })}
+          </svg>
+
+          {finished && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-ink/85 text-center">
+              <CheckCircle2 className="size-10 text-neon" />
+              <p className="text-sm font-semibold text-chalk">
+                {status === 'done' ? `Đã chụp đủ ${target} mẫu` : 'Đã nhận diện khuôn mặt'}
+              </p>
+            </div>
           )}
-        />
+        </div>
 
-        {finished && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-ink/85 text-center">
-            <CheckCircle2 className="size-10 text-neon" />
-            <p className="text-sm font-semibold text-chalk">
-              {status === 'done' ? `Đã chụp đủ ${target} mẫu` : 'Đã nhận diện khuôn mặt'}
+        {/* Hướng dẫn lớn ngay dưới hình, không che vòng định vị */}
+        {status === 'searching' && (
+          <div className="border-t border-line bg-ink">
+            <p
+              aria-live="polite"
+              className={cn(
+                'px-3 py-2.5 text-center text-lg font-bold',
+                bad ? 'text-danger' : 'text-neon',
+              )}
+            >
+              {promptText}
             </p>
+            <div
+              className="h-1 origin-left bg-neon transition-transform duration-100"
+              style={{ transform: `scaleX(${detected && !bad ? progress : 0})` }}
+            />
           </div>
         )}
       </div>
@@ -674,6 +851,28 @@ export function FaceScanner({
         <span className="mt-0.5 shrink-0">{statusLine.icon}</span>
         <p className="text-xs leading-relaxed text-muted">{statusLine.text}</p>
       </div>
+
+      {status === 'searching' && (issue === 'glasses' || issue === 'sunglasses') && (
+        <button
+          type="button"
+          onClick={() => {
+            noGlassesRef.current = true;
+          }}
+          className="mt-2 w-full text-center text-xs font-semibold text-neon hover:underline"
+        >
+          Không đeo kính mà vẫn bị báo? Bấm để bỏ qua
+        </button>
+      )}
+
+      {isEnroll && status === 'done' && samples.length === target && (
+        <button
+          type="button"
+          onClick={() => resumeRef.current?.()}
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-line px-3 py-2.5 text-xs font-semibold text-chalk transition-colors hover:border-neon/60"
+        >
+          <Glasses className="size-4 text-neon" /> Thường đeo kính? Thêm 1 mẫu đeo kính
+        </button>
+      )}
 
       {/* Tiến độ mẫu (chỉ khi đăng ký) */}
       {isEnroll && (
@@ -688,7 +887,7 @@ export function FaceScanner({
             />
           ))}
           <span className="ml-2 font-mono text-xs text-muted">
-            {samples.length}/{target}
+            {Math.min(samples.length, target)}/{target}
           </span>
         </div>
       )}

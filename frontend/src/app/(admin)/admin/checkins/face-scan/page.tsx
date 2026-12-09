@@ -26,7 +26,11 @@ export default function AdminFaceScanPage() {
         // Quét lần 2 khi hội viên còn trong phòng → server tự check-out
         const label = res.data?.action === 'CHECK_OUT' ? 'Check-out' : 'Check-in';
         setStatus('done');
-        setMsg(`✅ ${label} thành công — ${name || 'Hội viên'}`);
+        setMsg(
+          String(res.data?.action).startsWith('ALREADY')
+            ? res.data.message
+            : `✅ ${label} thành công — ${name || 'Hội viên'}`,
+        );
       } catch (e: any) {
         const m = e?.response?.data?.message || e?.message || 'Không nhận diện được';
         setStatus('error');

@@ -22,6 +22,11 @@ import { FaceCheckInDto, FaceScanDto } from "./dto/checkin.dto";
 import { parseJsonText } from "../../common/utils/json-text";
 import { expireUsedUpCreditMemberships } from "../../common/utils/membership-usage";
 import { assertStaffOnShift } from "../../common/utils/shift-guard";
+import {
+  currentCounterCode,
+  findCounterByCode,
+  type Counter,
+} from "../../common/utils/counter-code";
 
 const GYM_TIER_LABEL: Record<string, string> = {
   TIER_1: "Standard",
@@ -375,69 +380,64 @@ export class CheckinsService {
   // Member tự check-in / check-out
   // ---------------------------------------------------------------------------
 
-  /** POST /checkins — member tự check-in (lấy member từ JWT) */
-  async checkIn(userId: string, method?: CheckInMethod) {
+  /** Mã 6 số hiển thị tại quầy của người đang thao tác (hội viên nhập để tự check-in) */
+  async getCounterCode(actorId: string) {
+    await assertStaffOnShift(this.prisma, actorId);
+    const partnerId = await resolvePartnerIdForUser(this.prisma, actorId);
+    const branchId = partnerId ? await this.requireBranch(partnerId) : null;
+    return currentCounterCode({ partnerId, branchId });
+  }
+
+  /** Nhập sai mã nhiều lần → khoá tạm để không dò được mã (chỉ cần nhớ trong bộ nhớ) */
+  private readonly codeFailures = new Map<string, { count: number; until: number }>();
+  private static readonly CODE_MAX_FAILURES = 5;
+  private static readonly CODE_LOCK_MS = 10 * 60 * 1000;
+
+  /** Hội viên tự check-in phải có mã đang hiện tại quầy → chứng minh đang ở phòng gym nào */
+  private async resolveCounter(userId: string, code: string): Promise<Counter> {
+    const now = Date.now();
+    let failure = this.codeFailures.get(userId);
+    if (failure && failure.until <= now) {
+      this.codeFailures.delete(userId);
+      failure = undefined;
+    }
+    if (failure && failure.count >= CheckinsService.CODE_MAX_FAILURES) {
+      throw new BadRequestException(
+        "Bạn đã nhập sai mã nhiều lần. Vui lòng thử lại sau 10 phút hoặc nhờ lễ tân check-in.",
+      );
+    }
+    // Tính là một lần thử TRƯỚC khi truy vấn, để gửi dồn dập cùng lúc cũng không vượt giới hạn
+    this.codeFailures.set(userId, {
+      count: (failure?.count ?? 0) + 1,
+      until: now + CheckinsService.CODE_LOCK_MS,
+    });
+    const counter = await findCounterByCode(this.prisma, code);
+    if (!counter) {
+      throw new BadRequestException(
+        "Mã tại quầy không đúng hoặc đã hết hạn. Hãy nhập mã đang hiện trên màn hình lễ tân.",
+      );
+    }
+    this.codeFailures.delete(userId);
+    return counter;
+  }
+
+  /** POST /checkins — member tự check-in tại quầy (lấy member từ JWT, phòng gym từ mã quầy) */
+  async checkIn(userId: string, counterCode: string) {
     const member = await this.resolveMemberByUserId(userId);
-    const membership = await this.validateMemberForCheckIn(member);
+    const counter = await this.resolveCounter(userId, counterCode);
+    return this.selfCheckIn(member.id, userId, counter, CheckInMethod.MANUAL);
+  }
 
-    const checkIn = await this.createQuotaCheckedIn(member.id, membership.id, {
-      memberId: member.id,
-      checkInTime: new Date(),
-      status: "CHECKED_IN",
-      method: method ?? CheckInMethod.MANUAL,
-    });
-
-    // Thông báo check-in thành công (STEP 8 + Realtime)
-    await this.notificationsService.create({
-      memberId: member.id,
-      title: "Check-in thành công 💪",
-      content: `Bạn đã check-in lúc ${checkIn.checkInTime.toLocaleTimeString("vi-VN")}.`,
-      type: "CHECKIN",
-      link: "/member/checkins",
-      referenceType: "CHECKIN",
-      referenceId: checkIn.id,
-    });
-
-    // Báo tổ quản trị / lễ tân chuông realtime
-    await this.notificationsService.notifyAdmins(
-      {
-        type: "CHECKIN",
-        title: "Hội viên check-in 💪",
-        content: `${member.fullName} (${member.code}) vừa check-in lúc ${checkIn.checkInTime.toLocaleTimeString("vi-VN")} qua hình thức ${checkIn.method}.`,
-        link: "/admin/checkins",
-        referenceType: "CHECKIN",
-        referenceId: checkIn.id,
-      },
-      userId,
-    );
-
-    await this.auditService.log({
-      userId,
-      action: "CHECK_IN",
-      entity: "CheckIn",
-      entityId: checkIn.id,
-      metadata: { method: checkIn.method, memberCode: member.code },
-    });
-
-    return {
-      success: true,
-      message: "Check-in thành công",
-      data: {
-        id: checkIn.id,
-        checkInAt: checkIn.checkInTime,
-        status: checkIn.status,
-        method: checkIn.method,
-        member: {
-          id: member.id,
-          code: member.code,
-          fullName: member.fullName,
-          avatarUrl: member.avatarUrl,
-        },
-        membership: membership
-          ? { id: membership.id, packageName: membership.package?.name ?? null }
-          : null,
-      },
-    };
+  private async selfCheckIn(
+    memberId: string,
+    userId: string,
+    counter: Counter,
+    method: CheckInMethod,
+  ) {
+    const result = await this.staffCheckIn({ memberId, method }, Role.MEMBER, userId, counter);
+    // Hoa hồng là chuyện giữa Gym Master và đối tác — không trả cho hội viên
+    const { commission: _commission, ...data } = result.data;
+    return { ...result, data };
   }
 
   /** POST /checkins/checkout — member tự check-out */
@@ -519,6 +519,7 @@ export class CheckinsService {
    */
   async faceCheckIn(userId: string, dto: FaceCheckInDto) {
     const member = await this.resolveMemberByUserId(userId);
+    const counter = await this.resolveCounter(userId, dto.counterCode);
     const match = await this.facesService.matchForMember(
       member.id,
       dto.embedding,
@@ -529,7 +530,7 @@ export class CheckinsService {
       );
     }
 
-    const result = await this.checkIn(userId, CheckInMethod.FACE_ID);
+    const result = await this.selfCheckIn(member.id, userId, counter, CheckInMethod.FACE_ID);
     return {
       ...result,
       face: { similarity: Number(match.similarity.toFixed(4)) },
@@ -550,7 +551,40 @@ export class CheckinsService {
     if (!match) {
       throw new NotFoundException("Không nhận diện được hội viên nào.");
     }
+    const recent = await this.recentFaceVisit(match);
+    if (recent?.action === "ALREADY_IN") throw new BadRequestException(recent.message);
     return this.checkOutFaceMatch(match, actorId);
+  }
+
+  /** Màn hình quầy quét liên tục: trong thời gian này quét lại không đổi trạng thái ra/vào */
+  private static readonly FACE_RESCAN_MS = 5 * 60 * 1000;
+
+  /**
+   * Hội viên vừa check-in / check-out xong còn đứng trước camera → bỏ qua lần quét này,
+   * tránh tự check-out ngay hoặc mất thêm một lượt. Cần ra/vào sớm hơn thì lễ tân thao tác tay.
+   */
+  private async recentFaceVisit(match: FaceMatchResult) {
+    const last = await this.prisma.checkIn.findFirst({
+      where: { memberId: match.memberId },
+      orderBy: { checkInTime: "desc" },
+      include: { member: { select: { id: true, code: true, fullName: true } } },
+    });
+    const inside = last?.status === "CHECKED_IN";
+    const at = inside ? last.checkInTime : last?.checkOutTime;
+    if (!last || !at || Date.now() - at.getTime() >= CheckinsService.FACE_RESCAN_MS) return null;
+    const time = at.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    return {
+      success: true,
+      message: inside
+        ? `${last.member.fullName} đã check-in lúc ${time}. Quét lại sau 5 phút để check-out.`
+        : `${last.member.fullName} vừa check-out lúc ${time}. Hẹn gặp lại!`,
+      action: inside ? ("ALREADY_IN" as const) : ("ALREADY_OUT" as const),
+      data: { id: last.id, status: last.status, member: last.member },
+      face: {
+        similarity: Number(match.similarity.toFixed(4)),
+        imageData: match.imageData,
+      },
+    };
   }
 
   /** Đóng phiên đang mở của hội viên vừa nhận diện bằng khuôn mặt (1:N) */
@@ -649,6 +683,9 @@ export class CheckinsService {
         "Không nhận diện được hội viên nào. Vui lòng thử lại hoặc check-in thủ công.",
       );
     }
+
+    const recent = await this.recentFaceVisit(match);
+    if (recent) return recent;
 
     // Quét lần 2 khi hội viên còn đang trong phòng = check-out
     const open = await this.prisma.checkIn.findFirst({
@@ -801,7 +838,25 @@ export class CheckinsService {
   // ---------------------------------------------------------------------------
 
   /** POST /checkins/staff — lễ tân check-in hội viên theo memberId (không tin member) */
-  async staffCheckIn(dto: StaffCheckInInput, role = "STAFF", actorId?: string) {
+  /** Cơ sở đang làm việc của đối tác; nhiều cơ sở mà chưa xác định được → buộc chọn */
+  private async requireBranch(partnerId: string): Promise<string | null> {
+    const branchId = await defaultBranchId(this.prisma, partnerId);
+    const branchScope = await resolveBranchScope(this.prisma, partnerId);
+    if (!branchId && (branchScope?.activeBranchCount ?? 0) > 1) {
+      throw new BadRequestException(
+        "Doanh nghiệp có nhiều cơ sở — chọn cơ sở đang làm việc ở góc trên trước khi check-in.",
+      );
+    }
+    return branchId;
+  }
+
+  /** `counter` có giá trị = hội viên tự check-in bằng mã tại quầy đó (không có nhân viên thao tác) */
+  async staffCheckIn(
+    dto: StaffCheckInInput,
+    role = "STAFF",
+    actorId?: string,
+    counter?: Counter,
+  ) {
     // Nhân viên phòng gym đối tác phải đang trong ca làm mới thao tác tại quầy
     await assertStaffOnShift(this.prisma, actorId);
     const member = await this.prisma.member.findUnique({
@@ -813,7 +868,9 @@ export class CheckinsService {
 
     // Người thao tác là đối tác → ghi nhận lượt tập tại phòng gym của họ và chốt hoa hồng.
     // Admin/staff check-in cho hệ thống chung thì không gắn đối tác.
-    const actorPartnerId = await resolvePartnerIdForUser(this.prisma, actorId);
+    const actorPartnerId = counter
+      ? counter.partnerId
+      : await resolvePartnerIdForUser(this.prisma, actorId);
     const partner = actorPartnerId
       ? await this.prisma.partner.findUnique({
           where: { id: actorPartnerId },
@@ -900,13 +957,7 @@ export class CheckinsService {
     // Doanh nghiệp nhiều cơ sở mà chưa xác định được → buộc chọn để số liệu từng cơ sở đúng.
     let branchId: string | null = null;
     if (attributed) {
-      branchId = await defaultBranchId(this.prisma, partner!.id);
-      const branchScope = await resolveBranchScope(this.prisma, partner!.id);
-      if (!branchId && (branchScope?.activeBranchCount ?? 0) > 1) {
-        throw new BadRequestException(
-          "Doanh nghiệp có nhiều cơ sở — chọn cơ sở đang làm việc ở góc trên trước khi check-in.",
-        );
-      }
+      branchId = counter ? counter.branchId : await this.requireBranch(partner!.id);
     }
 
     const checkIn = await this.createQuotaCheckedIn(member.id, membership.id, {
@@ -926,7 +977,7 @@ export class CheckinsService {
     await this.notificationsService.create({
       memberId: member.id,
       title: "Check-in thành công 💪",
-      content: `Lễ tân đã check-in cho bạn lúc ${checkIn.checkInTime.toLocaleTimeString("vi-VN")}.`,
+      content: `${counter ? "Bạn đã check-in" : "Lễ tân đã check-in cho bạn"} lúc ${checkIn.checkInTime.toLocaleTimeString("vi-VN")}.`,
       type: "CHECKIN",
       link: "/member/checkins",
       referenceType: "CHECKIN_STAFF",
@@ -937,8 +988,12 @@ export class CheckinsService {
       {
         type: "CHECKIN",
         aboutMemberId: member.id,
-        title: attributed ? "Đối tác check-in hội viên 💪" : "Check-in tại quầy 💪",
-        content: `${attributed ? `${partner!.businessName}: ` : ""}Đã check-in cho ${member.fullName} (${member.code}) lúc ${checkIn.checkInTime.toLocaleTimeString("vi-VN")}.`,
+        title: counter
+          ? "Hội viên tự check-in 💪"
+          : attributed
+            ? "Đối tác check-in hội viên 💪"
+            : "Check-in tại quầy 💪",
+        content: `${attributed ? `${partner!.businessName}: ` : ""}${counter ? "" : "Đã check-in cho "}${member.fullName} (${member.code})${counter ? " tự check-in" : ""} lúc ${checkIn.checkInTime.toLocaleTimeString("vi-VN")}.`,
         link: "/admin/checkins",
         referenceType: "CHECKIN",
         referenceId: checkIn.id,
@@ -954,7 +1009,7 @@ export class CheckinsService {
       metadata: {
         method: checkIn.method,
         memberCode: member.code,
-        via: attributed ? "partner" : "staff",
+        via: counter ? "self" : attributed ? "partner" : "staff",
         partnerId: checkIn.partnerId,
         commissionAmount: commissionAmount ?? undefined,
       },

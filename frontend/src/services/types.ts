@@ -317,8 +317,11 @@ export interface CheckInResult {
   success: boolean;
   message: string;
   data: CheckInResultData;
-  /** Quét khuôn mặt 1:N: CHECK_OUT khi hội viên đang trong phòng (quét lần 2) */
-  action?: 'CHECK_IN' | 'CHECK_OUT';
+  /**
+   * Quét khuôn mặt 1:N: CHECK_OUT khi hội viên đang trong phòng (quét lần 2).
+   * ALREADY_*: vừa ra/vào chưa tới 5 phút → không đổi gì, hiện `message`.
+   */
+  action?: 'CHECK_IN' | 'CHECK_OUT' | 'ALREADY_IN' | 'ALREADY_OUT';
   /** Chỉ có ở check-in bằng khuôn mặt: độ khớp cosine + ảnh tham chiếu để lễ tân đối chiếu */
   face?: { similarity: number; imageData?: string | null };
 }

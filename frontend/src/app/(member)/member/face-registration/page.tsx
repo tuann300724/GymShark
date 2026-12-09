@@ -150,7 +150,7 @@ export default function FaceRegistrationPage() {
                 onClick={() => enrollMutation.mutate({ vecs: samples, image: imageData })}
               >
                 <ShieldCheck className="size-4 mr-1.5" />
-                Gửi duyệt ({samples.length}/{SAMPLE_TARGET} mẫu)
+                Gửi duyệt ({Math.min(samples.length, SAMPLE_TARGET)}/{SAMPLE_TARGET} mẫu)
               </Button>
               <Button variant="outline" size="lg" onClick={restartScan}>
                 Chụp lại
@@ -173,7 +173,8 @@ export default function FaceRegistrationPage() {
               </p>
             )}
             <p className="mt-3 text-center text-[11px] text-muted">
-              Mẹo: thay đổi góc mặt giữa các mẫu để nhận diện chính xác hơn.
+              Đeo kính hằng ngày thì thêm mẫu đeo kính sau khi quét xong để check-in không phải bỏ
+              kính.
             </p>
           </CardContent>
         </Card>
@@ -338,17 +339,7 @@ export default function FaceRegistrationPage() {
                 <span>
                   Khuôn mặt là dữ liệu cá nhân nhạy cảm theo Nghị định 13/2023/NĐ-CP — được bảo vệ ở
                   mức cao nhất. Vector khuôn mặt và ảnh tham chiếu chỉ lưu trong hệ thống của phòng
-                  tập, không chia sẻ cho bên thứ ba (trừ ngoại lệ nêu dưới đây).
-                </span>
-              </li>
-              <li className="flex gap-2.5">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-400" />
-                <span>
-                  <strong className="text-chalk">Ngoại lệ:</strong> để hệ thống tự kiểm tra bạn có
-                  đeo kính không, <strong className="text-chalk">một ảnh chụp</strong> sẽ được gửi
-                  tới dịch vụ phân tích khuôn mặt của Microsoft Azure. Ảnh này không được lưu ở phía
-                  phòng tập và chỉ dùng để trả về kết quả đeo kính / không đeo kính. Vector khuôn
-                  mặt và ảnh tham chiếu vẫn nằm hoàn toàn trong hệ thống của phòng tập.
+                  tập, không chia sẻ cho bên thứ ba.
                 </span>
               </li>
               <li className="flex gap-2.5">

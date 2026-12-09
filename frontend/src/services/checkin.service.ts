@@ -36,9 +36,15 @@ export const checkinApi = {
     return res.data;
   },
 
-  /** Member tự check-in */
-  checkIn: async (method = 'MANUAL', note?: string): Promise<CheckInResult> => {
-    const res = await apiClient.post('/checkins', { method, note });
+  /** Mã 6 số đang hiện tại quầy (nhân viên) */
+  getCounterCode: async (): Promise<{ code: string; expiresInMs: number }> => {
+    const res = await apiClient.get('/checkins/counter-code');
+    return res.data;
+  },
+
+  /** Member tự check-in bằng mã tại quầy */
+  checkIn: async (counterCode: string): Promise<CheckInResult> => {
+    const res = await apiClient.post('/checkins', { counterCode });
     return res.data;
   },
 
@@ -61,8 +67,8 @@ export const checkinApi = {
   },
 
   /** Hội viên tự quét khuôn mặt để check-in (1:1 — vector tính ngay trên máy) */
-  faceCheckIn: async (embedding: number[]): Promise<CheckInResult> => {
-    const res = await apiClient.post('/checkins/face', { embedding });
+  faceCheckIn: async (embedding: number[], counterCode: string): Promise<CheckInResult> => {
+    const res = await apiClient.post('/checkins/face', { embedding, counterCode });
     return res.data;
   },
 

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
+import { CounterCode } from '@/components/checkin/counter-code';
 import { FaceScanner } from '@/components/ui/face-scanner';
 import { Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import apiClient from '@/lib/axios';
@@ -32,36 +33,11 @@ export default function KioskFacePage() {
         // Server tự check-out nếu hội viên đang trong phòng (quét lần 2)
         const isOut = res.data?.action === 'CHECK_OUT';
         setMsg(
-          `✅ ${isOut ? 'Check-out' : 'Check-in'} thành công — anh ${info.name || 'Hội viên'}`,
+          String(res.data?.action).startsWith('ALREADY')
+            ? res.data.message
+            : `✅ ${isOut ? 'Check-out' : 'Check-in'} thành công — ${info.name || 'Hội viên'}`,
         );
       } catch (eIn: any) {
-        const inMsg = eIn?.response?.data?.message || '';
-        if (inMsg && inMsg.includes('trong phòng')) {
-          try {
-            const outRes = await apiClient.post('/checkins/face-checkout', { embedding });
-            const infoOut = {
-              name:
-                outRes.data?.data?.member?.fullName ||
-                outRes.data?.member?.fullName ||
-                outRes.data?.fullName ||
-                '',
-              code:
-                outRes.data?.data?.member?.code ||
-                outRes.data?.member?.code ||
-                outRes.data?.code ||
-                '',
-            };
-            setMemberInfo(infoOut);
-            setStatus('done');
-            setMsg(`✅ Check-out thành công — anh ${infoOut.name || 'Hội viên'}`);
-            return;
-          } catch (eOut: any) {
-            const outMsg = eOut?.response?.data?.message || eOut?.message || 'Không nhận diện được';
-            setStatus('error');
-            setMsg(`❌ ${outMsg}`);
-            return;
-          }
-        }
         const m = eIn?.response?.data?.message || eIn?.message || 'Không nhận diện được';
         setStatus('error');
         setMsg(`❌ ${m}`);
@@ -84,7 +60,7 @@ export default function KioskFacePage() {
           QUÉT MẶT
         </h1>
         <p className="text-neutral-400 text-base md:text-lg">
-          Nhìn thẳng vào camera — hệ thống tự nhận diện hội viên và ghi nhận
+          Nhìn vào camera và làm theo hướng dẫn trên khung hình
         </p>
       </div>
 
@@ -108,6 +84,8 @@ export default function KioskFacePage() {
           }}
         />
       </div>
+
+      <CounterCode className="mt-4 w-full max-w-3xl" />
 
       <div className="mt-6 min-h-14 flex items-center justify-center gap-3 text-xl font-bold">
         {status === 'idle' && <Loader2 className="size-7 animate-spin text-[#B7FF00]" />}

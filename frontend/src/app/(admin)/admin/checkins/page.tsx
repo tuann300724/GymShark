@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Dialog } from '@/components/ui/dialog';
+import { CounterCode } from '@/components/checkin/counter-code';
 import { FaceScanner } from '@/components/ui/face-scanner';
 import { StatCard } from '@/components/ui/stat-card';
 import { useToast } from '@/components/ui/toast';
@@ -210,8 +211,8 @@ export default function AdminCheckinsPage() {
     code?: string;
     similarity: number;
     imageData?: string | null;
-    /** Quét lần 2 khi hội viên còn trong phòng → server tự check-out */
-    checkedOut?: boolean;
+    /** Kết quả: đã check-in, check-out, hoặc vừa ra/vào nên không đổi gì */
+    note: string;
   } | null>(null);
 
   useEffect(() => {
@@ -230,7 +231,10 @@ export default function AdminCheckinsPage() {
         code: member?.code,
         similarity: res.face?.similarity ?? 0,
         imageData: res.face?.imageData ?? null,
-        checkedOut: res.action === 'CHECK_OUT',
+        note:
+          res.action === 'ALREADY_IN' || res.action === 'ALREADY_OUT'
+            ? res.message
+            : `Đã ghi nhận ${res.action === 'CHECK_OUT' ? 'check-out' : 'check-in'}.`,
       });
       invalidateAll();
       refetchInside();
@@ -290,6 +294,7 @@ export default function AdminCheckinsPage() {
           <ScanFace className="size-5" /> Quét mặt check-in / check-out
         </Link>
       )}
+      {!shiftGate.blocked && <CounterCode />}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold uppercase tracking-tight text-chalk sm:text-3xl">
@@ -740,7 +745,7 @@ export default function AdminCheckinsPage() {
               <strong className="font-mono text-chalk">
                 {(faceScanResult.similarity * 100).toFixed(1)}%
               </strong>{' '}
-              • Đã ghi nhận {faceScanResult.checkedOut ? 'check-out' : 'check-in'}.
+              • {faceScanResult.note}
             </p>
             <Button
               variant="primary"

@@ -71,7 +71,7 @@ export class FacesService {
     if (!userId) throw new ForbiddenException('Không xác định được tài khoản đăng nhập');
     const member = await this.prisma.member.findUnique({
       where: { userId },
-      select: { id: true, code: true, fullName: true, status: true },
+      select: { id: true, code: true, fullName: true, status: true, ownerPartnerId: true },
     });
     if (!member) {
       throw new ForbiddenException('Tài khoản này không gắn với hồ sơ hội viên.');
@@ -193,7 +193,7 @@ export class FacesService {
 
   /** Validate mẫu + ghi đè toàn bộ dữ liệu khuôn mặt của hội viên trong 1 transaction */
   private async saveEnrollment(
-    member: { id: string; code: string; fullName?: string },
+    member: { id: string; code: string; fullName?: string; ownerPartnerId: string | null },
     dto: EnrollFaceDto,
     opts: { actorId?: string; via: 'self' | 'staff' },
   ) {
@@ -210,7 +210,7 @@ export class FacesService {
       select: {
         memberId: true,
         embedding: true,
-        member: { select: { code: true, fullName: true } },
+        member: { select: { code: true, fullName: true, ownerPartnerId: true } },
       },
     });
 
@@ -220,10 +220,14 @@ export class FacesService {
           const storedVec = this.parseStoredEmbedding(other.embedding);
           const sim = this.cosine(sample, storedVec);
           if (sim >= this.thresholdDuplicate) {
-            const otherName = other.member?.fullName || 'Hội viên khác';
-            const otherCode = other.member?.code || other.memberId;
+            // Chỉ nhân viên quản lý cả hai hội viên mới được biết trùng với ai
+            const visible =
+              opts.via === 'staff' &&
+              (other.member.ownerPartnerId ?? null) === (member.ownerPartnerId ?? null);
             throw new BadRequestException(
-              `Khuôn mặt này đã được đăng ký cho hội viên ${otherName} (${otherCode}) (độ tương đồng: ${(sim * 100).toFixed(1)}%). Mỗi khuôn mặt chỉ được liên kết với một tài khoản duy nhất.`,
+              visible
+                ? `Khuôn mặt này đã được đăng ký cho hội viên ${other.member.fullName} (${other.member.code}), độ tương đồng ${(sim * 100).toFixed(1)}%. Mỗi khuôn mặt chỉ được liên kết với một tài khoản.`
+                : 'Khuôn mặt này đã được đăng ký ở một tài khoản khác. Vui lòng liên hệ quản trị viên Gym Master để được hỗ trợ.',
             );
           }
         }
@@ -595,7 +599,7 @@ export class FacesService {
       });
       if (pending > 0) {
         throw new BadRequestException(
-          'Ảnh khuôn mặt của bạn đang chờ quản trị viên duyệt. Vui lòng check-in bằng mã QR trong lúc chờ.',
+          'Ảnh khuôn mặt của bạn đang chờ quản trị viên duyệt. Trong lúc chờ, hãy check-in thủ công bằng mã tại quầy.',
         );
       }
       throw new BadRequestException(
@@ -661,7 +665,8 @@ export class FacesService {
       if (top2.similarity >= this.thresholdGlobal) {
         const conflictNames = matchedList
           .slice(0, 3)
-          .map((m) => `${m.fullName} (${m.memberCode})`)
+          // Thông báo hiện trên màn hình quầy → chỉ nêu mã, không nêu tên
+          .map((m) => m.memberCode)
           .join(', ');
         throw new BadRequestException(
           `Phát hiện khuôn mặt trùng khớp với nhiều hội viên: ${conflictNames}. Vui lòng kiểm tra và chuẩn hóa lại dữ liệu khuôn mặt tại quầy.`,

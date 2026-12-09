@@ -26,7 +26,8 @@ export class EnrollFaceDto {
   /** Các mẫu vector khuôn mặt (mỗi góc mặt 1 vector, tối đa 5 mẫu) */
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(5, { message: 'Chỉ được đăng ký tối đa 5 mẫu khuôn mặt mỗi lần.' })
+  // 5 góc mặt + 1 mẫu đeo kính
+  @ArrayMaxSize(6, { message: 'Chỉ được đăng ký tối đa 6 mẫu khuôn mặt mỗi lần.' })
   embeddings: number[][];
 
   /** Đồng ý tường minh việc xử lý dữ liệu sinh trắc học (bắt buộc) */

@@ -8,6 +8,7 @@ import { memberApi } from '@/services/member.service';
 import { faceApi } from '@/services/face.service';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Tabs } from '@/components/ui/tabs';
@@ -48,6 +49,9 @@ export default function MemberCheckInPage() {
 
   // ------------------ Check-in bằng khuôn mặt ------------------
   const [checkinTab, setCheckinTab] = useState<'manual' | 'face'>('manual');
+  // Mã 6 số trên màn hình lễ tân — chứng minh đang ở phòng gym
+  const [counterCode, setCounterCode] = useState('');
+  const codeReady = counterCode.length === 6;
   // Tăng số để remount FaceScanner (quét lại sau lỗi đối sánh)
   const [scanKey, setScanKey] = useState(0);
 
@@ -71,7 +75,7 @@ export default function MemberCheckInPage() {
   }, [checkedIn, current?.checkInAt, now]);
 
   const checkInMutation = useMutation({
-    mutationFn: () => checkinApi.checkIn('MANUAL'),
+    mutationFn: () => checkinApi.checkIn(counterCode),
     onSuccess: (res) => {
       const name = res.data.member?.fullName || me?.fullName || '';
       toast.success(
@@ -79,6 +83,7 @@ export default function MemberCheckInPage() {
         `${name ? `Xin chào ${name}. ` : ''}Chúc bạn có buổi tập hiệu quả!`,
       );
       setNow(Date.now());
+      setCounterCode('');
       queryClient.invalidateQueries({ queryKey: ['checkin-current'] });
       queryClient.invalidateQueries({ queryKey: ['member-checkins'] });
       queryClient.invalidateQueries({ queryKey: ['member-stats'] });
@@ -111,7 +116,7 @@ export default function MemberCheckInPage() {
   });
 
   const faceCheckInMutation = useMutation({
-    mutationFn: (embedding: number[]) => checkinApi.faceCheckIn(embedding),
+    mutationFn: (embedding: number[]) => checkinApi.faceCheckIn(embedding, counterCode),
     onSuccess: (res) => {
       const name = res.data.member?.fullName || me?.fullName || '';
       toast.success(
@@ -119,6 +124,7 @@ export default function MemberCheckInPage() {
         `${name ? `Xin chào ${name}. ` : ''}Chúc bạn có buổi tập hiệu quả!`,
       );
       setNow(Date.now());
+      setCounterCode('');
       queryClient.invalidateQueries({ queryKey: ['checkin-current'] });
       queryClient.invalidateQueries({ queryKey: ['member-checkins'] });
       queryClient.invalidateQueries({ queryKey: ['member-stats'] });
@@ -127,7 +133,8 @@ export default function MemberCheckInPage() {
     onError: (err: any) => {
       const msg = err.response?.data?.message || 'Không thể check-in lúc này.';
       toast.error('Check-in thất bại', Array.isArray(msg) ? msg.join(', ') : msg);
-      // Quét lại từ đầu sau khi đối sánh thất bại
+      // Mã tại quầy có thể đã đổi → nhập lại, rồi quét từ đầu
+      if (String(msg).includes('Mã tại quầy')) setCounterCode('');
       setScanKey((k) => k + 1);
     },
   });
@@ -190,6 +197,23 @@ export default function MemberCheckInPage() {
                 />
               </div>
 
+              <div className="mt-5 w-full max-w-xs text-left">
+                <Input
+                  id="counter-code"
+                  label="Mã 6 số tại quầy"
+                  value={counterCode}
+                  onChange={(e) => setCounterCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="000000"
+                  disabled={busy}
+                  className="h-14 text-center font-mono text-2xl font-bold tracking-[0.3em]"
+                />
+                <p className="mt-2 text-center text-xs text-muted">
+                  Nhập mã đang hiện trên màn hình lễ tân. Mã đổi mỗi phút.
+                </p>
+              </div>
+
               {checkinTab === 'manual' ? (
                 <>
                   <Button
@@ -197,7 +221,7 @@ export default function MemberCheckInPage() {
                     size="lg"
                     className="mt-8 h-16 w-full max-w-xs gap-3 rounded-xl text-lg font-bold uppercase tracking-widest"
                     isLoading={checkInMutation.isPending}
-                    disabled={busy}
+                    disabled={busy || !codeReady}
                     onClick={() => checkInMutation.mutate()}
                   >
                     <LogIn className="size-6" />
@@ -205,7 +229,7 @@ export default function MemberCheckInPage() {
                   </Button>
                   <p className="mt-3 text-xs text-muted">
                     Lấy 1 lượt mỗi lần vào phòng. Chuyển sang tab{' '}
-                    <strong className="text-chalk">Khuôn mặt</strong> để check-in không cần chạm gì.
+                    <strong className="text-chalk">Khuôn mặt</strong> để check-in bằng camera.
                   </p>
                 </>
               ) : (
@@ -218,7 +242,7 @@ export default function MemberCheckInPage() {
                       <ScanFace className="mx-auto size-8 text-muted" />
                       <p className="mt-3 text-sm text-muted">
                         {faceStatus?.reviewStatus === 'PENDING'
-                          ? 'Ảnh khuôn mặt của bạn đang chờ quản trị viên duyệt. Trong lúc chờ, hãy check-in bằng mã QR.'
+                          ? 'Ảnh khuôn mặt của bạn đang chờ quản trị viên duyệt. Trong lúc chờ, hãy check-in ở tab Thủ công.'
                           : 'Bạn chưa đăng ký khuôn mặt. Đăng ký một lần để check-in bằng khuôn mặt ở những lần sau.'}
                       </p>
                       <Link href="/member/face-registration">
@@ -228,6 +252,13 @@ export default function MemberCheckInPage() {
                             : 'Đăng ký khuôn mặt'}
                         </Button>
                       </Link>
+                    </div>
+                  ) : !codeReady && !faceCheckInMutation.isPending ? (
+                    <div className="rounded-xl border border-line bg-ink p-5 text-center">
+                      <ScanFace className="mx-auto size-8 text-muted" />
+                      <p className="mt-3 text-sm text-muted">
+                        Nhập mã tại quầy để mở camera quét khuôn mặt.
+                      </p>
                     </div>
                   ) : (
                     /* Đã đăng ký → quét 1:1 và check-in */

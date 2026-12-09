@@ -821,8 +821,8 @@ export default function MemberDetailPage() {
               faceEnrollMutation.mutate({ vecs: faceEnrollSamples, image: faceEnrollImage })
             }
           >
-            <ShieldCheck className="size-4 mr-1.5" /> Đăng ký ({faceEnrollSamples.length}/
-            {SAMPLE_TARGET})
+            <ShieldCheck className="size-4 mr-1.5" /> Đăng ký (
+            {Math.min(faceEnrollSamples.length, SAMPLE_TARGET)}/{SAMPLE_TARGET})
           </Button>
         </div>
       </Dialog>
