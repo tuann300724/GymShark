@@ -24,6 +24,9 @@ export interface FaceMatchResult {
   imageData: string | null;
 }
 
+/** Độ giống tối thiểu giữa mẫu nhìn thẳng và các mẫu khác — khớp SAME_FACE_TURNED_MIN ở face-scanner.tsx */
+const SAME_PERSON_MIN = 0.5;
+
 /**
  * Dịch vụ sinh trắc học — đăng ký / rút lui / so khớp khuôn mặt.
  *
@@ -202,6 +205,14 @@ export class FacesService {
     const dim = samples[0].length;
     if (samples.some((s) => s.length !== dim)) {
       throw new BadRequestException('Tất cả mẫu khuôn mặt phải cùng độ dài vector.');
+    }
+
+    // Cùng quy tắc với màn hình quét: các mẫu phải là một người, ở các góc khác nhau
+    if (samples.some((s) => this.cosine(samples[0], s) < SAME_PERSON_MIN)) {
+      throw new BadRequestException('Các mẫu không cùng một khuôn mặt. Vui lòng quét lại.');
+    }
+    if (samples.some((s, i) => samples.slice(0, i).some((o) => this.cosine(o, s) > 0.9999))) {
+      throw new BadRequestException('Các mẫu bị trùng nhau. Vui lòng quét lại đủ 5 góc mặt.');
     }
 
     // ── Kiểm tra trùng lặp sinh trắc học: một khuôn mặt không được đăng ký cho 2 hội viên khác nhau ──

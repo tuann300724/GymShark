@@ -1,6 +1,6 @@
 import {
   ArrayMaxSize,
-  ArrayNotEmpty,
+  ArrayMinSize,
   Equals,
   IsArray,
   IsBoolean,
@@ -23,10 +23,9 @@ const IMAGE_MAX_LENGTH = 600_000;
  * Ảnh là dữ liệu cá nhân nhạy cảm (NĐ13/2023) nên chỉ lưu khi có đồng ý tường minh.
  */
 export class EnrollFaceDto {
-  /** Các mẫu vector khuôn mặt (mỗi góc mặt 1 vector, tối đa 5 mẫu) */
+  /** Các mẫu vector khuôn mặt (5 góc mặt bắt buộc + 1 mẫu đeo kính nếu có) */
   @IsArray()
-  @ArrayNotEmpty()
-  // 5 góc mặt + 1 mẫu đeo kính
+  @ArrayMinSize(5, { message: 'Cần quét đủ 5 góc khuôn mặt.' })
   @ArrayMaxSize(6, { message: 'Chỉ được đăng ký tối đa 6 mẫu khuôn mặt mỗi lần.' })
   embeddings: number[][];
 
