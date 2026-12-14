@@ -19,7 +19,7 @@ import {
  *
  * - mode='enroll' : nhìn thẳng → há miệng → trái → phải → ngẩng → cúi, bỏ kính khi chụp; bắt buộc đúng
  *                   góc từng bước. Xong 5 mẫu có thể thêm 1 mẫu đeo kính. Trả qua onSamples.
- * - mode='verify' : nhìn thẳng → làm 2 cử động ngẫu nhiên → nhìn thẳng lại, rồi trả qua onCapture.
+ * - mode='verify' : chỉ cần nhìn vào camera, giữ yên một nhịp là trả qua onCapture (check-in / check-out).
  * Dừng quét + tắt camera khi xong; phụ huynh (trang cha) remount bằng `key` để quét lại.
  */
 
@@ -90,52 +90,13 @@ const SAME_FACE_TURNED_MIN = 0.5;
 /** Kết luận về kính theo đa số trong ngần này khung hình nhìn thẳng gần nhất */
 const GLASSES_FRAMES = 8;
 
-// ---------------------------------------------------------------------------
-// Thử thách khi check-in: luôn có "há miệng" (xoay tấm ảnh không làm được) + quay một phía bất kỳ.
-// ---------------------------------------------------------------------------
-type Action = 'left' | 'right' | 'mouth';
-
-const ACTIONS: Record<
-  Action,
-  { text: string; side?: Side; progress: (p: Pose, front: Pose) => number }
-> = {
-  left: {
-    text: 'Quay mặt sang trái',
-    side: 'left',
-    progress: (p, front) => (p.yaw - front.yaw) / TURN,
-  },
-  right: {
-    text: 'Quay mặt sang phải',
-    side: 'right',
-    progress: (p, front) => (front.yaw - p.yaw) / TURN,
-  },
-  mouth: { text: 'Há miệng', progress: (p) => (Math.abs(p.yaw) < 0.25 ? p.mouth / 0.08 : 0) },
-};
-
-const randomActions = (): Action[] => {
-  const turn: Action = Math.random() < 0.5 ? 'left' : 'right';
-  return Math.random() < 0.5 ? [turn, 'mouth'] : ['mouth', turn];
-};
-
-/** Quá thời gian thì làm lại với thử thách mới */
-const CHALLENGE_MS = 12_000;
-/** Mất mặt lâu hơn mức này giữa chừng = có thể đã đổi người → làm lại */
+/** Mất mặt lâu hơn mức này = có thể đã đổi người → tính lại từ đầu */
 const FACE_LOST_MS = 700;
-/** Khuôn mặt trước và sau thử thách phải là cùng một người */
-const SAME_FACE_MIN = 0.6;
 /** Số khung hình gần nhất dùng tính điểm người thật */
 const LIVENESS_FRAMES = 20;
 
-interface Challenge {
-  actions: Action[];
-  step: number;
-  startedAt: number;
-  embedding: number[];
-  front: Pose;
-}
-
 const STABLE_MS = 600; // giữ khuôn mặt ổn định trước khi bắt mẫu
-const HOLD_MS = 350; // giữ đúng tư thế ở các bước quay/ngẩng/cúi
+const HOLD_MS = 350; // giữ đúng tư thế khi check-in và ở các bước quay/ngẩng/cúi
 const CAPTURE_COOLDOWN_MS = 500; // nghỉ giữa 2 mẫu khi đăng ký
 const TICK_MS = 30; // nghỉ giữa 2 khung — vòng định vị phải chạy kịp theo đầu
 
@@ -410,8 +371,6 @@ export function FaceScanner({
   const [status, setStatus] = useState<FaceScannerStatus>('loading');
   const [detected, setDetected] = useState(false);
   const [samples, setSamples] = useState<number[][]>([]);
-  /** Cử động đang yêu cầu (mode=verify), 'front' = nhìn thẳng lại để hoàn tất */
-  const [prompt, setPrompt] = useState<Action | 'front' | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   /** Lý do khung hình đang bị loại (null = ổn) */
   const [issue, setIssue] = useState<Issue | null>(null);
@@ -427,7 +386,6 @@ export function FaceScanner({
   const runningRef = useRef(false);
   const stableSinceRef = useRef<number | null>(null);
   const cooldownUntilRef = useRef(0);
-  const challengeRef = useRef<Challenge | null>(null);
   const lastSeenRef = useRef(0);
   const livenessRef = useRef<{ real: number; live: number }[]>([]);
   const frontRef = useRef<Pose>({ yaw: 0, pitch: 0, mouth: 0 });
@@ -462,12 +420,10 @@ export function FaceScanner({
     const wearing = (...types: string[]) =>
       glassesRef.current.filter((g) => types.includes(g)).length > GLASSES_FRAMES / 2;
 
-    const resetChallenge = () => {
-      challengeRef.current = null;
+    const resetScan = () => {
       setProgress(0);
       livenessRef.current = [];
       stableSinceRef.current = null;
-      setPrompt(null);
     };
 
     /** Trung bình các khung gần nhất có giống người thật không */
@@ -478,52 +434,23 @@ export function FaceScanner({
       return mean('real') >= REAL_MIN && mean('live') >= LIVE_MIN;
     };
 
-    /** Check-in: nhìn thẳng → 2 cử động ngẫu nhiên → nhìn thẳng lại. Trả true khi hoàn tất. */
-    const passChallenge = (face: FaceResult, pose: Pose, now: number): boolean => {
-      const challenge = challengeRef.current;
-      if (challenge && now - challenge.startedAt > CHALLENGE_MS) {
-        resetChallenge();
-        return false;
-      }
-      const action = challenge?.actions[challenge.step];
-      if (challenge && action) {
-        const done = ACTIONS[action].progress(pose, challenge.front);
-        setProgress(Math.min(1, Math.max(0, done)));
-        if (done >= 1) {
-          challenge.step += 1;
-          setPrompt(challenge.actions[challenge.step] ?? 'front');
-          setProgress(0);
-          stableSinceRef.current = null;
-        }
-        return false;
-      }
-
-      // Trước và sau thử thách: giữ mặt nhìn thẳng, ổn định
+    /** Check-in / check-out: chỉ cần nhìn thẳng và giữ yên một nhịp. Trả true khi đạt. */
+    const passVerify = (pose: Pose, now: number): boolean => {
       if (!isFront(pose)) {
         stableSinceRef.current = null;
+        setProgress(0);
         return false;
       }
       stableSinceRef.current ??= now;
-      if (now - stableSinceRef.current < STABLE_MS / 2) return false;
-      stableSinceRef.current = null;
-      if (!challenge) {
-        const actions = randomActions();
-        challengeRef.current = {
-          actions,
-          step: 0,
-          startedAt: now,
-          embedding: face.embedding!,
-          front: pose,
-        };
-        setPrompt(actions[0]);
+      const held = (now - stableSinceRef.current) / HOLD_MS;
+      setProgress(Math.min(1, held));
+      if (held < 1) return false;
+      if (!looksReal()) {
+        resetScan();
+        warn('spoof');
         return false;
       }
-      const passed = looksReal() && cosine(challenge.embedding, face.embedding!) >= SAME_FACE_MIN;
-      if (!passed) {
-        resetChallenge();
-        warn('spoof');
-      }
-      return passed;
+      return true;
     };
 
     /** Đăng ký: giữ đúng tư thế của bước hiện tại. Trả true khi bước đó đạt. */
@@ -573,14 +500,12 @@ export function FaceScanner({
         setDetected(false);
         stableSinceRef.current = null;
         if (now - lastSeenRef.current > FACE_LOST_MS) {
-          resetChallenge();
+          resetScan();
           glassesRef.current = [];
           setIssue(null);
         }
         return;
       }
-      // Máy chậm hoặc tab bị tạm dừng: khoảng trống giữa 2 khung cũng tính là mất mặt
-      if (challengeRef.current && now - lastSeenRef.current > FACE_LOST_MS * 2) resetChallenge();
       lastSeenRef.current = now;
       setDetected(true);
       livenessRef.current = [
@@ -595,7 +520,7 @@ export function FaceScanner({
 
       const enrolling = callbacksRef.current.mode === 'enroll';
       const current = ENROLL_STEPS[stepRef.current] ?? GLASSES_STEP;
-      const moving = enrolling ? !!current.side : !!challengeRef.current;
+      const moving = enrolling && !!current.side;
       const bareFace = enrolling && current !== GLASSES_STEP && !noGlassesRef.current;
       const found: Issue | null =
         second && second.box[2] > face.box[2] * 0.6
@@ -610,8 +535,7 @@ export function FaceScanner({
       setIssue(found);
       if (found) {
         stableSinceRef.current = null;
-        // Có người thứ hai xen vào giữa chừng → làm lại thử thách
-        if (found === 'many') resetChallenge();
+        if (!enrolling) setProgress(0);
         return;
       }
       if (now < cooldownUntilRef.current) return;
@@ -619,9 +543,8 @@ export function FaceScanner({
       if (glassesRef.current.length < GLASSES_FRAMES) return;
 
       if (!enrolling) {
-        if (!passChallenge(face, pose, now)) return;
+        if (!passVerify(pose, now)) return;
         runningRef.current = false;
-        setPrompt(null);
         setStatus('captured');
         callbacksRef.current.onCapture?.(roundEmbedding(face.embedding!));
         return;
@@ -720,24 +643,21 @@ export function FaceScanner({
   const finished = status === 'done' || status === 'captured';
 
   const enrollStep = ENROLL_STEPS[step] ?? GLASSES_STEP;
-  const action = prompt && prompt !== 'front' ? ACTIONS[prompt] : null;
-  const activeSide = isEnroll ? enrollStep.side : action?.side;
+  const activeSide = isEnroll ? enrollStep.side : undefined;
   const promptText = !detected
     ? 'Đưa khuôn mặt vào khung'
     : issue
       ? ISSUE_MESSAGES[issue]
       : isEnroll
         ? enrollStep.text
-        : prompt === 'front'
-          ? 'Nhìn thẳng lại'
-          : (action?.text ?? 'Nhìn thẳng vào camera');
+        : 'Nhìn thẳng vào camera';
   const bad = detected && !!issue;
 
   /** Mức sáng của một phía trên vòng định vị */
   const sideFill = (side: Side) => {
     if (finished) return 1;
-    if (side === activeSide) return progress;
-    return isEnroll && ENROLL_STEPS.findIndex((item) => item.side === side) < step ? 1 : 0;
+    if (!isEnroll || side === activeSide) return progress;
+    return ENROLL_STEPS.findIndex((item) => item.side === side) < step ? 1 : 0;
   };
 
   const statusLine = (() => {

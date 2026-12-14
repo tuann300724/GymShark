@@ -13,7 +13,7 @@ const MODEL_BASE = '/models/human';
 
 /**
  * Điểm "người thật" tối thiểu, lấy TRUNG BÌNH nhiều khung hình (một khung riêng lẻ dao động mạnh).
- * Hai model này chỉ là lớp phụ — ảnh tĩnh rõ nét vẫn có thể qua; lớp chặn chính là thử thách cử động.
+ * Hai model này chỉ là lớp phụ — ảnh tĩnh rõ nét vẫn có thể qua; khi đăng ký còn có các bước cử động chặn thêm.
  */
 export const REAL_MIN = 0.35;
 export const LIVE_MIN = 0.4;

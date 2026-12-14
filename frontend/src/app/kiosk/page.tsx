@@ -60,7 +60,7 @@ export default function KioskFacePage() {
           QUÉT MẶT
         </h1>
         <p className="text-neutral-400 text-base md:text-lg">
-          Nhìn vào camera và làm theo hướng dẫn trên khung hình
+          Nhìn thẳng vào camera để check-in hoặc check-out
         </p>
       </div>
 
